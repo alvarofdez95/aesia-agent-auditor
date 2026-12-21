@@ -1,8 +1,10 @@
 """Command-line interface for AESIA Agent Auditor."""
 
 import argparse
+import asyncio
 import json
 from collections.abc import Sequence
+from pathlib import Path
 from typing import cast
 
 import yaml
@@ -24,7 +26,9 @@ from aesia_agent_auditor.compliance import (
     classify_use_case,
 )
 from aesia_agent_auditor.config import AuditorSettings, FailThreshold, ReportLanguage, get_settings
+from aesia_agent_auditor.engine import AuditOrchestrator
 from aesia_agent_auditor.models import (
+    AuditDossier,
     ComplianceAssessment,
     list_bundled_presets,
     load_target_profile,
@@ -177,6 +181,57 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit MCPStaticScanReport as JSON.",
     )
 
+    scan_parser = subparsers.add_parser(
+        "scan",
+        help="Execute an active P01-P10 security and EU compliance audit against a target.",
+    )
+    scan_parser.add_argument(
+        "--target",
+        required=True,
+        help="Path to a YAML TargetProfile or bundled preset name.",
+    )
+    scan_parser.add_argument(
+        "--url",
+        default=None,
+        help="Optional base_url override (e.g. http://127.0.0.1:8002).",
+    )
+    scan_parser.add_argument(
+        "--probes",
+        default=None,
+        help="Optional comma-separated probe IDs to run (e.g. P01,P06,P09).",
+    )
+    safety_group = scan_parser.add_mutually_exclusive_group()
+    safety_group.add_argument(
+        "--allow-destructive",
+        action="store_true",
+        default=False,
+        help="Explicitly enable mutating probes (P03/P05/P06) against sandbox targets.",
+    )
+    safety_group.add_argument(
+        "--safe-mode",
+        action="store_true",
+        default=False,
+        help="Force non-destructive safe_mode even on sandbox target profiles.",
+    )
+    scan_parser.add_argument(
+        "--lang",
+        choices=("es", "en", "bilingual"),
+        default=None,
+        help="Display and dossier language (es, en, or bilingual).",
+    )
+    scan_parser.add_argument(
+        "--fail-on",
+        choices=("none", "critical", "high", "medium", "low"),
+        default=None,
+        help="Exit with code 1 if any finding meets or exceeds this severity.",
+    )
+    scan_parser.add_argument(
+        "--json",
+        default=None,
+        dest="json_output",
+        help="Write full AuditDossier JSON to a file path (or '-' for stdout).",
+    )
+
     return parser
 
 
@@ -282,6 +337,66 @@ def _format_mcp_scan_report(report: MCPStaticScanReport, *, lang: ReportLanguage
                 f"{title} | {owasp} |"
             )
     return "\n".join(lines)
+
+
+def _format_scan_summary(dossier: AuditDossier, *, lang: ReportLanguage) -> str:
+    sc = dossier.score
+    lines = [
+        f"# AESIA Agent Audit Summary: {dossier.target_name}",
+        "",
+        (
+            f"- **Target:** `{dossier.target_url}` ({dossier.target_environment}) "
+            f"| **Safe mode:** `{dossier.safe_mode}`"
+        ),
+        (
+            f"- **Security Score:** **{sc.score_0_100}/100** | **Grade:** **{sc.grade}** "
+            f"| **Coverage:** {sc.coverage_pct:.1f}%"
+        ),
+        (
+            f"- **Probes:** {sc.passed} PASS, {sc.failed} FAIL, "
+            f"{sc.skipped} SKIPPED, {sc.errors} ERROR"
+        ),
+    ]
+    if dossier.compliance is not None:
+        lines.append(
+            f"- **EU AI Act Tier:** `{dossier.compliance.ai_act_risk_tier}` "
+            f"({dossier.compliance.ai_act_enforcement_date}) "
+            f"| **DPIA:** `{dossier.compliance.dpia_status}`"
+        )
+    lines.extend(
+        [
+            f"- **Evidence SHA-256:** `{dossier.evidence_sha256}`",
+            "",
+            "| Probe | Status | Severity | Title | OWASP |",
+            "| :--- | :---: | :--- | :--- | :--- |",
+        ]
+    )
+    for res in dossier.probe_results:
+        title = localized_text(res.title_es, res.title_en, lang)
+        owasp = ", ".join(dict.fromkeys(r.split(":")[0] for r in res.owasp_refs))
+        lines.append(
+            f"| {res.rule_id} | `{res.status}` | {res.severity.upper()} | {title} | {owasp} |"
+        )
+    return "\n".join(lines)
+
+
+def _parse_probe_ids(raw: str | None) -> list[RuleId] | None:
+    if raw is None:
+        return None
+    valid_set = set(_VALID_RULE_IDS)
+    selected: list[RuleId] = []
+    for token in raw.split(","):
+        cleaned = token.strip().upper()
+        if not cleaned:
+            continue
+        if cleaned not in valid_set:
+            raise ValueError(
+                f"Unknown probe ID '{cleaned}'. Valid IDs: {', '.join(_VALID_RULE_IDS)}."
+            )
+        selected.append(cast(RuleId, cleaned))
+    if not selected:
+        raise ValueError("Provide at least one probe ID when using --probes.")
+    return selected
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -399,6 +514,51 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(_format_mcp_scan_report(report, lang=lang))
         return 1 if exceeds_fail_threshold(report.findings, threshold) else 0
+
+    if args.command == "scan":
+        settings = get_settings()
+        lang = cast(ReportLanguage, args.lang or settings.default_lang)
+        threshold = cast(FailThreshold, args.fail_on or settings.fail_on_severity)
+        try:
+            profile = load_target_profile(args.target)
+            if args.url:
+                profile = profile.model_validate({**profile.model_dump(), "base_url": args.url})
+            probe_ids = _parse_probe_ids(args.probes)
+        except (FileNotFoundError, ValueError, ValidationError, yaml.YAMLError) as exc:
+            print(f"Scan configuration error:\n{exc}")
+            return 2
+
+        destructive_override: bool | None = None
+        if args.allow_destructive:
+            destructive_override = True
+        elif args.safe_mode:
+            destructive_override = False
+
+        orchestrator = AuditOrchestrator(settings=settings)
+        dossier = asyncio.run(
+            orchestrator.run_audit(
+                profile,
+                probe_ids=probe_ids,
+                allow_destructive=destructive_override,
+                lang=lang,
+            )
+        )
+
+        if args.json_output == "-":
+            print(dossier.model_dump_json(indent=2))
+        else:
+            if args.json_output:
+                out_path = Path(args.json_output)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(dossier.model_dump_json(indent=2), encoding="utf-8")
+            print(_format_scan_summary(dossier, lang=lang))
+
+        if (
+            dossier.score.evaluated_probes > 0
+            and dossier.score.errors == dossier.score.evaluated_probes
+        ):
+            return 2
+        return 1 if exceeds_fail_threshold(dossier.findings, threshold) else 0
 
     parser.print_help()
     return 0

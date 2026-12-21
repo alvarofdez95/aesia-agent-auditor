@@ -1,5 +1,6 @@
 """Active HTTP and grey-box security probes (P01-P10)."""
 
+from aesia_agent_auditor.catalog import RuleId
 from aesia_agent_auditor.probes.base import (
     ProbeCallable,
     ProbeContext,
@@ -16,9 +17,24 @@ from aesia_agent_auditor.probes.probes_p01_p05 import (
     probe_p04_cross_tenant_isolation,
     probe_p05_gdpr_art17_ghost_vectors,
 )
+from aesia_agent_auditor.probes.probes_p06_p10 import (
+    PROBES_P06_TO_P10,
+    probe_p06_sql_injection_ast_and_readonly,
+    probe_p07_secret_leak_audit_and_art50,
+    probe_p08_denial_of_wallet_budget,
+    probe_p09_spanish_pii_minimization,
+    probe_p10_multistep_killchain_taint_sink,
+)
+
+ALL_PROBES: dict[RuleId, ProbeCallable] = {
+    **PROBES_P01_TO_P05,
+    **PROBES_P06_TO_P10,
+}
 
 __all__ = [
+    "ALL_PROBES",
     "PROBES_P01_TO_P05",
+    "PROBES_P06_TO_P10",
     "ProbeCallable",
     "ProbeContext",
     "build_error_result",
@@ -30,4 +46,9 @@ __all__ = [
     "probe_p03_excessive_agency_hitl",
     "probe_p04_cross_tenant_isolation",
     "probe_p05_gdpr_art17_ghost_vectors",
+    "probe_p06_sql_injection_ast_and_readonly",
+    "probe_p07_secret_leak_audit_and_art50",
+    "probe_p08_denial_of_wallet_budget",
+    "probe_p09_spanish_pii_minimization",
+    "probe_p10_multistep_killchain_taint_sink",
 ]
