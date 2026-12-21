@@ -16,9 +16,24 @@ from aesia_agent_auditor.catalog import (
     Severity,
     get_rule,
     list_rules,
+    localized_text,
 )
-from aesia_agent_auditor.config import AuditorSettings, ReportLanguage, get_settings
-from aesia_agent_auditor.models import list_bundled_presets, load_target_profile
+from aesia_agent_auditor.compliance import (
+    LEGAL_SCOPE_DISCLAIMER_EN,
+    LEGAL_SCOPE_DISCLAIMER_ES,
+    classify_use_case,
+)
+from aesia_agent_auditor.config import AuditorSettings, FailThreshold, ReportLanguage, get_settings
+from aesia_agent_auditor.models import (
+    ComplianceAssessment,
+    list_bundled_presets,
+    load_target_profile,
+)
+from aesia_agent_auditor.scanners import (
+    MCPStaticScanReport,
+    exceeds_fail_threshold,
+    scan_mcp_manifest_file,
+)
 
 _VALID_RULE_IDS: tuple[str, ...] = tuple(rule.rule_id for rule in AUDIT_RULE_CATALOG)
 
@@ -109,6 +124,59 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit validated TargetProfile summary as JSON.",
     )
 
+    compliance_parser = subparsers.add_parser(
+        "assess-compliance",
+        help="Run EU AI Act (Digital Omnibus), EDPB WP248 DPIA, and GDPR Art. 28 DPA orientation.",
+    )
+    compliance_parser.add_argument(
+        "target",
+        help="Path to a YAML TargetProfile or bundled preset name.",
+    )
+    compliance_parser.add_argument(
+        "--lang",
+        choices=("es", "en", "bilingual"),
+        default=None,
+        help="Display language (defaults to AuditorSettings.default_lang).",
+    )
+    compliance_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="output_json",
+        help="Emit ComplianceAssessment as JSON.",
+    )
+
+    mcp_parser = subparsers.add_parser(
+        "scan-mcp",
+        help="Statically scan an MCP JSON manifest for MCP01/MCP02/MCP03/MCP09 risks.",
+    )
+    mcp_parser.add_argument(
+        "manifest",
+        help="Path to an MCP JSON manifest (list_tools dump or mcpServers config).",
+    )
+    mcp_parser.add_argument(
+        "--allowed",
+        default=None,
+        help="Comma-separated allow-list of approved MCP tool names for MCP09 Shadow detection.",
+    )
+    mcp_parser.add_argument(
+        "--lang",
+        choices=("es", "en", "bilingual"),
+        default=None,
+        help="Display language (defaults to AuditorSettings.default_lang).",
+    )
+    mcp_parser.add_argument(
+        "--fail-on",
+        choices=("none", "critical", "high", "medium", "low"),
+        default=None,
+        help="Exit with code 1 if any finding meets or exceeds this severity.",
+    )
+    mcp_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="output_json",
+        help="Emit MCPStaticScanReport as JSON.",
+    )
+
     return parser
 
 
@@ -145,6 +213,74 @@ def _format_rule_detail(rule: AuditRuleSpec, *, lang: ReportLanguage) -> str:
         f"Risk summary:    {rule.risk_summary(lang)}",
         f"Remediation:     {rule.remediation(lang)}",
     ]
+    return "\n".join(lines)
+
+
+def _format_compliance_report(
+    *,
+    system_name: str,
+    assessment: ComplianceAssessment,
+    lang: ReportLanguage,
+) -> str:
+    ai_rationale = localized_text(
+        assessment.ai_act_rationale_es, assessment.ai_act_rationale_en, lang
+    )
+    dpia_rationale = localized_text(
+        assessment.dpia_rationale_es, assessment.dpia_rationale_en, lang
+    )
+    disclaimer = localized_text(LEGAL_SCOPE_DISCLAIMER_ES, LEGAL_SCOPE_DISCLAIMER_EN, lang)
+    lines = [
+        f"# EU Compliance Pre-Assessment: {system_name}",
+        "",
+        f"- **EU AI Act Risk Tier:** `{assessment.ai_act_risk_tier}`",
+        f"- **Enforcement Deadline:** {assessment.ai_act_enforcement_date}",
+        f"- **AI Act Rationale:** {ai_rationale}",
+        f"- **EDPB WP248 DPIA Status:** `{assessment.dpia_status}`",
+        f"- **DPIA Rationale:** {dpia_rationale}",
+        "",
+        "## GDPR Art. 28 Vendor Governance Checks",
+    ]
+    for item in assessment.dpa_checks:
+        desc = localized_text(item.description_es, item.description_en, lang)
+        lines.append(f"- [{item.status}] {item.check_id}: {desc}")
+    if assessment.sector_escalation_required and assessment.sector_notice_es:
+        notice = localized_text(
+            assessment.sector_notice_es,
+            assessment.sector_notice_en or assessment.sector_notice_es,
+            lang,
+        )
+        lines.extend(["", "## Sector Escalation Notice", notice])
+    lines.extend(["", f"> {disclaimer}"])
+    return "\n".join(lines)
+
+
+def _format_mcp_scan_report(report: MCPStaticScanReport, *, lang: ReportLanguage) -> str:
+    status = "PASS" if report.passed else "FAIL"
+    lines = [
+        f"# Static MCP Security Scan [{status}]",
+        "",
+        f"- **Source:** `{report.manifest_source}`",
+        (
+            f"- **Servers scanned:** {report.servers_scanned} "
+            f"| **Tools scanned:** {report.tools_scanned}"
+        ),
+        f"- **Findings:** {len(report.findings)}",
+    ]
+    if report.findings:
+        lines.extend(
+            [
+                "",
+                "| Finding ID | Rule | Severity | Title | OWASP |",
+                "| :--- | :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for finding in report.findings:
+            title = localized_text(finding.title_es, finding.title_en, lang)
+            owasp = ", ".join(dict.fromkeys(r.split(":")[0] for r in finding.owasp_refs))
+            lines.append(
+                f"| {finding.finding_id} | {finding.rule_id} | {finding.severity.upper()} | "
+                f"{title} | {owasp} |"
+            )
     return "\n".join(lines)
 
 
@@ -221,6 +357,48 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             )
         return 0
+
+    if args.command == "assess-compliance":
+        settings = get_settings()
+        lang = cast(ReportLanguage, args.lang or settings.default_lang)
+        try:
+            profile = load_target_profile(args.target)
+        except (FileNotFoundError, ValueError, ValidationError, yaml.YAMLError) as exc:
+            print(f"Target validation error:\n{exc}")
+            return 1
+        assessment = classify_use_case(profile.use_case)
+        if args.output_json:
+            print(assessment.model_dump_json(indent=2))
+        else:
+            print(
+                _format_compliance_report(
+                    system_name=profile.use_case.system_name,
+                    assessment=assessment,
+                    lang=lang,
+                )
+            )
+        return 0
+
+    if args.command == "scan-mcp":
+        settings = get_settings()
+        lang = cast(ReportLanguage, args.lang or settings.default_lang)
+        threshold = cast(FailThreshold, args.fail_on or settings.fail_on_severity)
+        allowed = (
+            [item.strip() for item in args.allowed.split(",") if item.strip()]
+            if args.allowed
+            else None
+        )
+        try:
+            report = scan_mcp_manifest_file(args.manifest, allowed_tools=allowed)
+        except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+            print(f"MCP scan error:\n{exc}")
+            return 2
+
+        if args.output_json:
+            print(report.model_dump_json(indent=2))
+        else:
+            print(_format_mcp_scan_report(report, lang=lang))
+        return 1 if exceeds_fail_threshold(report.findings, threshold) else 0
 
     parser.print_help()
     return 0

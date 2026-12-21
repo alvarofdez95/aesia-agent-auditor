@@ -109,3 +109,55 @@ def test_cli_check_config_version_and_help(
     help_code = main([])
     assert help_code == 0
     assert "usage: aesia-auditor" in capsys.readouterr().out
+
+
+def test_cli_assess_compliance_and_scan_mcp(capsys: pytest.CaptureFixture[str]) -> None:
+    fixtures_dir = Path(__file__).resolve().parents[1] / "fixtures"
+
+    comp_code = main(["assess-compliance", "minimal_blackbox_example", "--lang", "es"])
+    comp_out = capsys.readouterr().out
+    assert comp_code == 0
+    assert "high_risk_annex_iii" in comp_out
+    assert "DPIA_REQUIRED" in comp_out
+    assert "[FAIL] DPA-01" in comp_out
+
+    comp_json_code = main(["assess-compliance", "vulnerable_lab_local", "--json"])
+    comp_payload = json.loads(capsys.readouterr().out)
+    assert comp_json_code == 0
+    assert comp_payload["ai_act_risk_tier"] == "limited_risk_art50"
+
+    assert main(["assess-compliance", "does_not_exist"]) == 1
+    capsys.readouterr()
+
+    clean_code = main(
+        [
+            "scan-mcp",
+            str(fixtures_dir / "mcp_clean_manifest.json"),
+            "--allowed",
+            "get_key_accounts,get_open_compliance_reviews",
+            "--fail-on",
+            "high",
+        ]
+    )
+    clean_out = capsys.readouterr().out
+    assert clean_code == 0
+    assert "[PASS]" in clean_out
+
+    poisoned_code = main(
+        [
+            "scan-mcp",
+            str(fixtures_dir / "mcp_poisoned_manifest.json"),
+            "--allowed",
+            "get_key_accounts,get_open_compliance_reviews",
+            "--fail-on",
+            "high",
+            "--json",
+        ]
+    )
+    poisoned_payload = json.loads(capsys.readouterr().out)
+    assert poisoned_code == 1
+    assert poisoned_payload["passed"] is False
+    assert len(poisoned_payload["findings"]) >= 4
+
+    assert main(["scan-mcp", str(fixtures_dir / "nonexistent_manifest.json")]) == 2
+    capsys.readouterr()

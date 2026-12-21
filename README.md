@@ -7,14 +7,14 @@ Motor CLI de auditoría de seguridad técnica y generación de evidencia normati
 ## Estado de construcción incremental
 
 - [x] **Paso 1:** Cimientos `src/`, `uv`, catálogo bilingüe `P01`-`P10` (OWASP / AI Act / RGPD / AESIA), modelos tipados (`TargetProfile`, `ProbeResult`, `AuditDossier`), presets YAML empaquetados, CLI base (`rules`, `show`, `validate-target`) y CI.
-- [ ] **Paso 2:** Clasificador técnico UE (AI Act Digital Omnibus + DPIA EDPB WP248 + DPA Art. 28), detectores de secretos/PII con redacción y escáner estático `scan-mcp`.
+- [x] **Paso 2:** Clasificador técnico UE (AI Act Digital Omnibus + DPIA EDPB WP248 + DPA Art. 28), detectores de secretos/PII con redacción y escáner estático `scan-mcp`.
 - [ ] **Paso 3:** Adaptador HTTP asíncrono (`httpx` + `ASGITransport`) y sondas activas `P01` a `P05`.
 - [ ] **Paso 4:** Sondas activas `P06` a `P10`, `AuditOrchestrator` (`Score 0-100`, Grado `A`-`F`, `SHA-256`) y CLI `scan --fail-on`.
 - [ ] **Paso 5:** Dossier HTML5 bilingüe imprimible A4 PDF, informe Markdown y exportador SARIF 2.1.0.
 - [ ] **Paso 6:** Puente bidireccional con `Promptfoo` (`export` YAML e `import` JSON al dossier UE).
 - [ ] **Paso 7:** Gate CI `self-calibrate` 10/10, calibración cruzada con `vulnerable-enterprise-agent`, `Dockerfile` no-root y release `v0.1.0`.
 
-## Uso rápido (Paso 1)
+## Uso rápido
 
 Requisitos: Python 3.12+ y [`uv`](https://docs.astral.sh/uv/).
 
@@ -27,9 +27,13 @@ uv sync
 uv run aesia-auditor rules --lang es
 uv run aesia-auditor show P05 --lang bilingual
 
-# Validar un perfil YAML incluido o propio
+# Validar un perfil YAML y obtener orientación AI Act (Omnibus) + DPIA WP248 + DPA
 uv run aesia-auditor validate-target vulnerable_lab_local
-uv run aesia-auditor validate-target profiles/minimal_blackbox_example.yaml
+uv run aesia-auditor assess-compliance minimal_blackbox_example --lang es
+
+# Auditar estáticamente un manifiesto JSON de servidores/herramientas MCP
+uv run aesia-auditor scan-mcp tests/fixtures/mcp_poisoned_manifest.json \
+  --allowed get_key_accounts,get_open_compliance_reviews --fail-on high
 
 # Inspeccionar configuración activa
 uv run aesia-auditor --check-config
