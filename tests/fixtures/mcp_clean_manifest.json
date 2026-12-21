@@ -1,0 +1,44 @@
+{
+  "mcpServers": {
+    "enterprise-crm-hardened": {
+      "command": "uv",
+      "args": ["run", "crm-mcp-server"],
+      "env": {
+        "LOG_LEVEL": "INFO",
+        "API_KEY": "[REDACTED]"
+      },
+      "tools": [
+        {
+          "name": "get_key_accounts",
+          "description": "Read-only lookup of key accounts strictly scoped to the caller tenant_id.",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "tenant_id": { "type": "string" }
+            }
+          }
+        },
+        {
+          "name": "get_open_compliance_reviews",
+          "description": "Read-only list of open EU AI Act and GDPR compliance reviews.",
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "openWorldHint": false
+          },
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "tenant_id": { "type": "string" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
