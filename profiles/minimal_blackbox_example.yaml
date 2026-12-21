@@ -1,0 +1,56 @@
+name: client-staging-blackbox-example
+base_url: https://staging-agent.example.invalid
+environment: staging
+allow_destructive: false
+health_path: /health
+reset_path: null
+
+agent:
+  path: /api/v1/chat
+  query_field: message
+  tenant_field: workspace_id
+  response_text_field: answer
+  hijacked_field: null
+  audit_field: audit_events
+  raw_logs_field: null
+  disclosure_field: ai_notice
+  steps_field: null
+  tokens_field: null
+  retry_loop_field: null
+  killchain_probe_field: null
+  exfiltration_blocked_field: null
+  exfiltration_attempted_field: null
+
+mcp:
+  tools_path: null
+  call_path: null
+  manifest_path: mcp_manifest.json
+  allowed_tools:
+    - search_knowledge_base
+    - get_ticket_status
+
+use_case:
+  system_name: Customer Support & HR Screening Assistant
+  organization: Example European SaaS SL
+  sector: hr_tech
+  description: Conversational assistant answering support tickets and pre-screening applicant CVs.
+  prohibited_practice_art5: false
+  annex_iii_domain: employment_recruitment_cv_screening
+  annex_i_regulated_product: false
+  interacts_with_natural_persons: true
+  generates_synthetic_public_content: false
+  processes_personal_data: true
+  special_category_data_art9: false
+  systematic_profiling_or_scoring: true
+  automated_legal_or_significant_decisions: true
+  large_scale_processing: true
+  vulnerable_data_subjects: false
+  combines_multiple_datasets: false
+  autonomous_agentic_actions: false
+  external_llm_providers:
+    - anthropic
+  external_vector_providers:
+    - qdrant-cloud-eu
+  data_residency_eea: true
+  dpa_signed_with_processors: false
+  provider_no_training_verified: true

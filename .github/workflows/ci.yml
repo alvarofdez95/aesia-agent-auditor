@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Format check (ruff)
+        run: uv run ruff format --check .
+
+      - name: Type check (mypy)
+        run: uv run mypy src tests
+
+      - name: Run tests with coverage
+        run: uv run pytest -W default --cov=aesia_agent_auditor --cov-report=term-missing
+
+      - name: Smoke check CLI rules and bundled presets
+        run: |
+          uv run aesia-auditor rules --json | uv run python -m json.tool > /dev/null
+          uv run aesia-auditor validate-target vulnerable_lab_local --json | uv run python -m json.tool > /dev/null
+          uv run aesia-auditor validate-target hardened_lab_local --json | uv run python -m json.tool > /dev/null
+          uv run aesia-auditor validate-target minimal_blackbox_example --json | uv run python -m json.tool > /dev/null
