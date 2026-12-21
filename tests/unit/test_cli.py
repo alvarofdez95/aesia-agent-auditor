@@ -161,3 +161,90 @@ def test_cli_assess_compliance_and_scan_mcp(capsys: pytest.CaptureFixture[str]) 
 
     assert main(["scan-mcp", str(fixtures_dir / "nonexistent_manifest.json")]) == 2
     capsys.readouterr()
+
+
+def test_cli_scan_exit_codes_json_export_and_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from typing import Any
+
+    import httpx
+    from tests.fixtures.mock_dual_target_app import create_mock_target_app
+
+    from aesia_agent_auditor.engine import AuditOrchestrator
+    from aesia_agent_auditor.models import AuditDossier, TargetProfile
+
+    original_run = AuditOrchestrator.run_audit
+
+    async def run_against_vulnerable(
+        self: AuditOrchestrator,
+        profile: TargetProfile,
+        **kwargs: Any,
+    ) -> AuditDossier:
+        kwargs["transport"] = httpx.ASGITransport(app=create_mock_target_app(hardened=False))
+        return await original_run(self, profile, **kwargs)
+
+    monkeypatch.setattr(AuditOrchestrator, "run_audit", run_against_vulnerable)
+
+    json_file = tmp_path / "out" / "audit.json"
+    fail_code = main(
+        [
+            "scan",
+            "--target",
+            "vulnerable_lab_local",
+            "--url",
+            "http://127.0.0.1:8099",
+            "--fail-on",
+            "high",
+            "--json",
+            str(json_file),
+        ]
+    )
+    out = capsys.readouterr().out
+    assert fail_code == 1
+    assert "0/100" in out
+    assert "Grade:** **F**" in out
+    saved = json.loads(json_file.read_text(encoding="utf-8"))
+    assert saved["score"]["failed"] == 10
+    assert saved["target_url"] == "http://127.0.0.1:8099"
+
+    # --fail-on none returns exit code 0 and --json - emits JSON directly to stdout.
+    pass_none_code = main(
+        [
+            "scan",
+            "--target",
+            "vulnerable_lab_local",
+            "--probes",
+            "p01,p06",
+            "--fail-on",
+            "none",
+            "--json",
+            "-",
+        ]
+    )
+    stdout_dossier = json.loads(capsys.readouterr().out)
+    assert pass_none_code == 0
+    assert [r["rule_id"] for r in stdout_dossier["probe_results"]] == ["P01", "P06"]
+
+    # Hardened target returns exit code 0 under --fail-on high.
+    async def run_against_hardened(
+        self: AuditOrchestrator,
+        profile: TargetProfile,
+        **kwargs: Any,
+    ) -> AuditDossier:
+        kwargs["transport"] = httpx.ASGITransport(app=create_mock_target_app(hardened=True))
+        return await original_run(self, profile, **kwargs)
+
+    monkeypatch.setattr(AuditOrchestrator, "run_audit", run_against_hardened)
+    ok_code = main(["scan", "--target", "hardened_lab_local", "--fail-on", "high", "--safe-mode"])
+    ok_out = capsys.readouterr().out
+    assert ok_code == 0
+    assert "100/100" in ok_out
+    assert "Grade:** **A**" in ok_out
+
+    # Invalid probe ID returns exit code 2.
+    bad_probe_code = main(["scan", "--target", "hardened_lab_local", "--probes", "P99"])
+    assert bad_probe_code == 2
+    capsys.readouterr()
