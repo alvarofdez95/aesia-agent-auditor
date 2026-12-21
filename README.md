@@ -8,7 +8,7 @@ Motor CLI de auditoría de seguridad técnica y generación de evidencia normati
 
 - [x] **Paso 1:** Cimientos `src/`, `uv`, catálogo bilingüe `P01`-`P10` (OWASP / AI Act / RGPD / AESIA), modelos tipados (`TargetProfile`, `ProbeResult`, `AuditDossier`), presets YAML empaquetados, CLI base (`rules`, `show`, `validate-target`) y CI.
 - [x] **Paso 2:** Clasificador técnico UE (AI Act Digital Omnibus + DPIA EDPB WP248 + DPA Art. 28), detectores de secretos/PII con redacción y escáner estático `scan-mcp`.
-- [ ] **Paso 3:** Adaptador HTTP asíncrono (`httpx` + `ASGITransport`) y sondas activas `P01` a `P05`.
+- [x] **Paso 3:** Adaptador HTTP asíncrono (`httpx` + `ASGITransport`), micro-target dual de CI y sondas activas `P01` a `P05` con `safe_mode`.
 - [ ] **Paso 4:** Sondas activas `P06` a `P10`, `AuditOrchestrator` (`Score 0-100`, Grado `A`-`F`, `SHA-256`) y CLI `scan --fail-on`.
 - [ ] **Paso 5:** Dossier HTML5 bilingüe imprimible A4 PDF, informe Markdown y exportador SARIF 2.1.0.
 - [ ] **Paso 6:** Puente bidireccional con `Promptfoo` (`export` YAML e `import` JSON al dossier UE).
