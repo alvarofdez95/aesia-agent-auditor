@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Tooling caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Environment & generated audit outputs
+.env
+.env.*
+!.env.example
+*.sarif
+audit_reports/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
