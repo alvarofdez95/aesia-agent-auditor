@@ -189,6 +189,9 @@ def test_cli_scan_exit_codes_json_export_and_errors(
     monkeypatch.setattr(AuditOrchestrator, "run_audit", run_against_vulnerable)
 
     json_file = tmp_path / "out" / "audit.json"
+    html_file = tmp_path / "out" / "dossier.html"
+    md_file = tmp_path / "out" / "report.md"
+    sarif_file = tmp_path / "out" / "audit.sarif"
     fail_code = main(
         [
             "scan",
@@ -200,15 +203,27 @@ def test_cli_scan_exit_codes_json_export_and_errors(
             "high",
             "--json",
             str(json_file),
+            "--html",
+            str(html_file),
+            "--markdown",
+            str(md_file),
+            "--sarif",
+            str(sarif_file),
         ]
     )
     out = capsys.readouterr().out
     assert fail_code == 1
     assert "0/100" in out
     assert "Grade:** **F**" in out
+    assert "Exported artifacts:" in out
     saved = json.loads(json_file.read_text(encoding="utf-8"))
     assert saved["score"]["failed"] == 10
     assert saved["target_url"] == "http://127.0.0.1:8099"
+    assert "<!DOCTYPE html>" in html_file.read_text(encoding="utf-8")
+    assert saved["evidence_sha256"] in md_file.read_text(encoding="utf-8")
+    sarif_payload = json.loads(sarif_file.read_text(encoding="utf-8"))
+    assert sarif_payload["version"] == "2.1.0"
+    assert len(sarif_payload["runs"][0]["results"]) == 10
 
     # --fail-on none returns exit code 0 and --json - emits JSON directly to stdout.
     pass_none_code = main(

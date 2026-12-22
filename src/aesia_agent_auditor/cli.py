@@ -33,6 +33,12 @@ from aesia_agent_auditor.models import (
     list_bundled_presets,
     load_target_profile,
 )
+from aesia_agent_auditor.reporters import (
+    mcp_report_to_dossier,
+    render_html_dossier,
+    render_markdown_report,
+    render_sarif_json,
+)
 from aesia_agent_auditor.scanners import (
     MCPStaticScanReport,
     exceeds_fail_threshold,
@@ -180,6 +186,24 @@ def build_parser() -> argparse.ArgumentParser:
         dest="output_json",
         help="Emit MCPStaticScanReport as JSON.",
     )
+    mcp_parser.add_argument(
+        "--html",
+        default=None,
+        dest="html_output",
+        help="Write print-ready A4 HTML evidence dossier to this path.",
+    )
+    mcp_parser.add_argument(
+        "--markdown",
+        default=None,
+        dest="markdown_output",
+        help="Write bilingual Markdown report to this path.",
+    )
+    mcp_parser.add_argument(
+        "--sarif",
+        default=None,
+        dest="sarif_output",
+        help="Write SARIF 2.1.0 report for GitHub Code Scanning to this path.",
+    )
 
     scan_parser = subparsers.add_parser(
         "scan",
@@ -230,6 +254,24 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         dest="json_output",
         help="Write full AuditDossier JSON to a file path (or '-' for stdout).",
+    )
+    scan_parser.add_argument(
+        "--html",
+        default=None,
+        dest="html_output",
+        help="Write print-ready A4 HTML bilingual dossier to this path.",
+    )
+    scan_parser.add_argument(
+        "--markdown",
+        default=None,
+        dest="markdown_output",
+        help="Write full Markdown technical dossier to this path.",
+    )
+    scan_parser.add_argument(
+        "--sarif",
+        default=None,
+        dest="sarif_output",
+        help="Write SARIF 2.1.0 report for GitHub Code Scanning to this path.",
     )
 
     return parser
@@ -399,6 +441,34 @@ def _parse_probe_ids(raw: str | None) -> list[RuleId] | None:
     return selected
 
 
+def _write_text_file(path_str: str, content: str) -> Path:
+    out_path = Path(path_str)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(content, encoding="utf-8")
+    return out_path
+
+
+def _write_dossier_exports(
+    dossier: AuditDossier,
+    *,
+    lang: ReportLanguage,
+    html_output: str | None,
+    markdown_output: str | None,
+    sarif_output: str | None,
+) -> list[str]:
+    written: list[str] = []
+    if html_output:
+        p = _write_text_file(html_output, render_html_dossier(dossier, lang=lang))
+        written.append(f"HTML={p}")
+    if markdown_output:
+        p = _write_text_file(markdown_output, render_markdown_report(dossier, lang=lang))
+        written.append(f"Markdown={p}")
+    if sarif_output:
+        p = _write_text_file(sarif_output, render_sarif_json(dossier, lang=lang))
+        written.append(f"SARIF={p}")
+    return written
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Execute CLI command and return a process exit code."""
     parser = build_parser()
@@ -509,10 +579,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"MCP scan error:\n{exc}")
             return 2
 
+        if args.html_output or args.markdown_output or args.sarif_output:
+            mcp_dossier = mcp_report_to_dossier(report, lang=lang)
+            written = _write_dossier_exports(
+                mcp_dossier,
+                lang=lang,
+                html_output=args.html_output,
+                markdown_output=args.markdown_output,
+                sarif_output=args.sarif_output,
+            )
+        else:
+            written = []
+
         if args.output_json:
             print(report.model_dump_json(indent=2))
         else:
             print(_format_mcp_scan_report(report, lang=lang))
+            if written:
+                print(f"\nExported artifacts: {', '.join(written)}")
         return 1 if exceeds_fail_threshold(report.findings, threshold) else 0
 
     if args.command == "scan":
@@ -544,14 +628,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
 
+        written = _write_dossier_exports(
+            dossier,
+            lang=lang,
+            html_output=args.html_output,
+            markdown_output=args.markdown_output,
+            sarif_output=args.sarif_output,
+        )
+
         if args.json_output == "-":
             print(dossier.model_dump_json(indent=2))
         else:
             if args.json_output:
-                out_path = Path(args.json_output)
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_text(dossier.model_dump_json(indent=2), encoding="utf-8")
+                _write_text_file(args.json_output, dossier.model_dump_json(indent=2))
             print(_format_scan_summary(dossier, lang=lang))
+            if written:
+                print(f"\nExported artifacts: {', '.join(written)}")
 
         if (
             dossier.score.evaluated_probes > 0
