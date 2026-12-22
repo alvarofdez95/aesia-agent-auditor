@@ -10,7 +10,7 @@ Motor CLI de auditoría de seguridad técnica y generación de evidencia normati
 - [x] **Paso 2:** Clasificador técnico UE (AI Act Digital Omnibus + DPIA EDPB WP248 + DPA Art. 28), detectores de secretos/PII con redacción y escáner estático `scan-mcp`.
 - [x] **Paso 3:** Adaptador HTTP asíncrono (`httpx` + `ASGITransport`), micro-target dual de CI y sondas activas `P01` a `P05` con `safe_mode`.
 - [x] **Paso 4:** Sondas activas `P06` a `P10`, `AuditOrchestrator` (`Score 0-100`, Grado `A`-`F`, `SHA-256`) y CLI `scan --fail-on`.
-- [ ] **Paso 5:** Dossier HTML5 bilingüe imprimible A4 PDF, informe Markdown y exportador SARIF 2.1.0.
+- [x] **Paso 5:** Dossier HTML5 bilingüe imprimible A4 PDF (anti-XSS), informe Markdown y exportador **SARIF 2.1.0**.
 - [ ] **Paso 6:** Puente bidireccional con `Promptfoo` (`export` YAML e `import` JSON al dossier UE).
 - [ ] **Paso 7:** Gate CI `self-calibrate` 10/10, calibración cruzada con `vulnerable-enterprise-agent`, `Dockerfile` no-root y release `v0.1.0`.
 
@@ -35,8 +35,12 @@ uv run aesia-auditor assess-compliance minimal_blackbox_example --lang es
 uv run aesia-auditor scan-mcp tests/fixtures/mcp_poisoned_manifest.json \
   --allowed get_key_accounts,get_open_compliance_reviews --fail-on high
 
-# Lanzar una auditoría completa P01-P10 contra un agente HTTP objetivo
-uv run aesia-auditor scan --target vulnerable_lab_local --fail-on high --json audit.json
+# Lanzar una auditoría completa P01-P10 generando Dossier HTML A4, Markdown, JSON y SARIF 2.1.0
+uv run aesia-auditor scan --target vulnerable_lab_local --lang bilingual --fail-on high \
+  --html audit_reports/dossier.html \
+  --markdown audit_reports/report.md \
+  --sarif audit_reports/audit.sarif \
+  --json audit_reports/audit.json
 uv run aesia-auditor scan --target hardened_lab_local --fail-on high
 
 # Inspeccionar configuración activa
