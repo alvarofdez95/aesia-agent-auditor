@@ -44,3 +44,5 @@ jobs:
           uv run aesia-auditor validate-target minimal_blackbox_example --json | uv run python -m json.tool > /dev/null
           uv run aesia-auditor assess-compliance minimal_blackbox_example --json | uv run python -m json.tool > /dev/null
           uv run aesia-auditor scan-mcp tests/fixtures/mcp_clean_manifest.json --allowed get_key_accounts,get_open_compliance_reviews --fail-on high
+          uv run aesia-auditor promptfoo export --target vulnerable_lab_local > /dev/null
+          uv run aesia-auditor promptfoo import tests/fixtures/promptfoo_sample_results.json --fail-on none --json - | uv run python -m json.tool > /dev/null

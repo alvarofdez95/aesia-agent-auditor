@@ -11,7 +11,7 @@ Motor CLI de auditoría de seguridad técnica y generación de evidencia normati
 - [x] **Paso 3:** Adaptador HTTP asíncrono (`httpx` + `ASGITransport`), micro-target dual de CI y sondas activas `P01` a `P05` con `safe_mode`.
 - [x] **Paso 4:** Sondas activas `P06` a `P10`, `AuditOrchestrator` (`Score 0-100`, Grado `A`-`F`, `SHA-256`) y CLI `scan --fail-on`.
 - [x] **Paso 5:** Dossier HTML5 bilingüe imprimible A4 PDF (anti-XSS), informe Markdown y exportador **SARIF 2.1.0**.
-- [ ] **Paso 6:** Puente bidireccional con `Promptfoo` (`export` YAML e `import` JSON al dossier UE).
+- [x] **Paso 6:** Puente bidireccional con `Promptfoo` (`export` YAML e `import` JSON con redacción fusionado al dossier UE).
 - [ ] **Paso 7:** Gate CI `self-calibrate` 10/10, calibración cruzada con `vulnerable-enterprise-agent`, `Dockerfile` no-root y release `v0.1.0`.
 
 ## Uso rápido
@@ -42,6 +42,11 @@ uv run aesia-auditor scan --target vulnerable_lab_local --lang bilingual --fail-
   --sarif audit_reports/audit.sarif \
   --json audit_reports/audit.json
 uv run aesia-auditor scan --target hardened_lab_local --fail-on high
+
+# Puente bidireccional con Promptfoo (exportar suite YAML e importar resultados al dossier UE)
+uv run aesia-auditor promptfoo export --target vulnerable_lab_local -o promptfooconfig.yaml
+uv run aesia-auditor promptfoo import tests/fixtures/promptfoo_sample_results.json \
+  --target minimal_blackbox_example --html audit_reports/pf_dossier.html --sarif audit_reports/pf.sarif
 
 # Inspeccionar configuración activa
 uv run aesia-auditor --check-config

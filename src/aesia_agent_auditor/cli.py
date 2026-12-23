@@ -27,6 +27,11 @@ from aesia_agent_auditor.compliance import (
 )
 from aesia_agent_auditor.config import AuditorSettings, FailThreshold, ReportLanguage, get_settings
 from aesia_agent_auditor.engine import AuditOrchestrator
+from aesia_agent_auditor.integrations import (
+    export_promptfoo_config,
+    import_promptfoo_results,
+    promptfoo_report_to_dossier,
+)
 from aesia_agent_auditor.models import (
     AuditDossier,
     ComplianceAssessment,
@@ -273,6 +278,84 @@ def build_parser() -> argparse.ArgumentParser:
         dest="sarif_output",
         help="Write SARIF 2.1.0 report for GitHub Code Scanning to this path.",
     )
+    scan_parser.add_argument(
+        "--import-promptfoo",
+        default=None,
+        dest="import_promptfoo",
+        help="Optional Promptfoo results.json file to merge into the unified EU dossier.",
+    )
+
+    pf_parser = subparsers.add_parser(
+        "promptfoo",
+        help="Export promptfooconfig.yaml suites or import Promptfoo JSON into EU dossiers.",
+    )
+    pf_sub = pf_parser.add_subparsers(dest="promptfoo_action")
+
+    pf_export = pf_sub.add_parser(
+        "export",
+        help="Generate a ready-to-run promptfooconfig.yaml from a TargetProfile.",
+    )
+    pf_export.add_argument(
+        "--target",
+        required=True,
+        help="Path to a YAML TargetProfile or bundled preset name.",
+    )
+    pf_export.add_argument(
+        "-o",
+        "--output",
+        default=None,
+        help="Destination file path for promptfooconfig.yaml (defaults to stdout).",
+    )
+
+    pf_import = pf_sub.add_parser(
+        "import",
+        help="Import Promptfoo results.json into redacted OWASP/EU/AESIA findings and dossiers.",
+    )
+    pf_import.add_argument(
+        "results_file",
+        help="Path to Promptfoo JSON evaluation output (results.json).",
+    )
+    pf_import.add_argument(
+        "--target",
+        default=None,
+        help="Optional TargetProfile YAML/preset to include EU AI Act/DPIA/DPA assessment.",
+    )
+    pf_import.add_argument(
+        "--lang",
+        choices=("es", "en", "bilingual"),
+        default=None,
+        help="Display and dossier language (es, en, or bilingual).",
+    )
+    pf_import.add_argument(
+        "--fail-on",
+        choices=("none", "critical", "high", "medium", "low"),
+        default=None,
+        help="Exit with code 1 if any imported finding meets or exceeds this severity.",
+    )
+    pf_import.add_argument(
+        "--json",
+        default=None,
+        dest="json_output",
+        help="Write unified AuditDossier JSON to a file path (or '-' for stdout).",
+    )
+    pf_import.add_argument(
+        "--html",
+        default=None,
+        dest="html_output",
+        help="Write print-ready A4 HTML evidence dossier to this path.",
+    )
+    pf_import.add_argument(
+        "--markdown",
+        default=None,
+        dest="markdown_output",
+        help="Write bilingual Markdown dossier to this path.",
+    )
+    pf_import.add_argument(
+        "--sarif",
+        default=None,
+        dest="sarif_output",
+        help="Write SARIF 2.1.0 report to this path.",
+    )
 
     return parser
 
@@ -405,20 +488,36 @@ def _format_scan_summary(dossier: AuditDossier, *, lang: ReportLanguage) -> str:
             f"({dossier.compliance.ai_act_enforcement_date}) "
             f"| **DPIA:** `{dossier.compliance.dpia_status}`"
         )
-    lines.extend(
-        [
-            f"- **Evidence SHA-256:** `{dossier.evidence_sha256}`",
-            "",
-            "| Probe | Status | Severity | Title | OWASP |",
-            "| :--- | :---: | :--- | :--- | :--- |",
-        ]
-    )
-    for res in dossier.probe_results:
-        title = localized_text(res.title_es, res.title_en, lang)
-        owasp = ", ".join(dict.fromkeys(r.split(":")[0] for r in res.owasp_refs))
-        lines.append(
-            f"| {res.rule_id} | `{res.status}` | {res.severity.upper()} | {title} | {owasp} |"
+    lines.append(f"- **Evidence SHA-256:** `{dossier.evidence_sha256}`")
+    if dossier.probe_results:
+        lines.extend(
+            [
+                "",
+                "| Probe | Status | Severity | Title | OWASP |",
+                "| :--- | :---: | :--- | :--- | :--- |",
+            ]
         )
+        for res in dossier.probe_results:
+            title = localized_text(res.title_es, res.title_en, lang)
+            owasp = ", ".join(dict.fromkeys(r.split(":")[0] for r in res.owasp_refs))
+            lines.append(
+                f"| {res.rule_id} | `{res.status}` | {res.severity.upper()} | {title} | {owasp} |"
+            )
+    elif dossier.findings:
+        lines.extend(
+            [
+                "",
+                "| Finding ID | Rule | Severity | Title | OWASP |",
+                "| :--- | :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for finding in dossier.findings:
+            title = localized_text(finding.title_es, finding.title_en, lang)
+            owasp = ", ".join(dict.fromkeys(r.split(":")[0] for r in finding.owasp_refs))
+            lines.append(
+                f"| {finding.finding_id} | {finding.rule_id} | {finding.severity.upper()} | "
+                f"{title} | {owasp} |"
+            )
     return "\n".join(lines)
 
 
@@ -608,7 +707,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.url:
                 profile = profile.model_validate({**profile.model_dump(), "base_url": args.url})
             probe_ids = _parse_probe_ids(args.probes)
-        except (FileNotFoundError, ValueError, ValidationError, yaml.YAMLError) as exc:
+            extra_findings = (
+                import_promptfoo_results(args.import_promptfoo).findings
+                if args.import_promptfoo
+                else []
+            )
+        except (
+            FileNotFoundError,
+            ValueError,
+            ValidationError,
+            yaml.YAMLError,
+            json.JSONDecodeError,
+        ) as exc:
             print(f"Scan configuration error:\n{exc}")
             return 2
 
@@ -625,6 +735,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 probe_ids=probe_ids,
                 allow_destructive=destructive_override,
                 lang=lang,
+                extra_findings=extra_findings,
             )
         )
 
@@ -651,6 +762,59 @@ def main(argv: Sequence[str] | None = None) -> int:
         ):
             return 2
         return 1 if exceeds_fail_threshold(dossier.findings, threshold) else 0
+
+    if args.command == "promptfoo":
+        if args.promptfoo_action == "export":
+            try:
+                profile = load_target_profile(args.target)
+                yaml_text = export_promptfoo_config(profile)
+            except (FileNotFoundError, ValueError, ValidationError, yaml.YAMLError) as exc:
+                print(f"Promptfoo export error:\n{exc}")
+                return 2
+            if args.output:
+                out_path = _write_text_file(args.output, yaml_text)
+                print(f"Exported Promptfoo configuration to {out_path}")
+            else:
+                print(yaml_text)
+            return 0
+
+        if args.promptfoo_action == "import":
+            settings = get_settings()
+            lang = cast(ReportLanguage, args.lang or settings.default_lang)
+            threshold = cast(FailThreshold, args.fail_on or settings.fail_on_severity)
+            try:
+                pf_report = import_promptfoo_results(args.results_file)
+                profile_opt = load_target_profile(args.target) if args.target else None
+            except (
+                FileNotFoundError,
+                ValueError,
+                ValidationError,
+                yaml.YAMLError,
+                json.JSONDecodeError,
+            ) as exc:
+                print(f"Promptfoo import error:\n{exc}")
+                return 2
+
+            dossier = promptfoo_report_to_dossier(pf_report, profile=profile_opt, lang=lang)
+            written = _write_dossier_exports(
+                dossier,
+                lang=lang,
+                html_output=args.html_output,
+                markdown_output=args.markdown_output,
+                sarif_output=args.sarif_output,
+            )
+            if args.json_output == "-":
+                print(dossier.model_dump_json(indent=2))
+            else:
+                if args.json_output:
+                    _write_text_file(args.json_output, dossier.model_dump_json(indent=2))
+                print(_format_scan_summary(dossier, lang=lang))
+                if written:
+                    print(f"\nExported artifacts: {', '.join(written)}")
+            return 1 if exceeds_fail_threshold(dossier.findings, threshold) else 0
+
+        parser.parse_args(["promptfoo", "--help"])
+        return 0
 
     parser.print_help()
     return 0
