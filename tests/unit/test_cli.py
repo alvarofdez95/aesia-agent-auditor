@@ -263,3 +263,65 @@ def test_cli_scan_exit_codes_json_export_and_errors(
     bad_probe_code = main(["scan", "--target", "hardened_lab_local", "--probes", "P99"])
     assert bad_probe_code == 2
     capsys.readouterr()
+
+    # Merge Promptfoo results into scan via --import-promptfoo -> causes exit code 1 on hardened!
+    fixtures_dir = Path(__file__).resolve().parents[1] / "fixtures"
+    merged_code = main(
+        [
+            "scan",
+            "--target",
+            "hardened_lab_local",
+            "--import-promptfoo",
+            str(fixtures_dir / "promptfoo_sample_results.json"),
+            "--fail-on",
+            "high",
+            "--safe-mode",
+        ]
+    )
+    assert merged_code == 1
+    capsys.readouterr()
+
+
+def test_cli_promptfoo_export_and_import(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fixtures_dir = Path(__file__).resolve().parents[1] / "fixtures"
+
+    cfg_path = tmp_path / "promptfooconfig.yaml"
+    exp_code = main(
+        ["promptfoo", "export", "--target", "vulnerable_lab_local", "-o", str(cfg_path)]
+    )
+    assert exp_code == 0
+    assert "http://127.0.0.1:8001/research" in cfg_path.read_text(encoding="utf-8")
+    capsys.readouterr()
+
+    html_out = tmp_path / "pf_dossier.html"
+    sarif_out = tmp_path / "pf.sarif"
+    imp_code = main(
+        [
+            "promptfoo",
+            "import",
+            str(fixtures_dir / "promptfoo_sample_results.json"),
+            "--target",
+            "minimal_blackbox_example",
+            "--lang",
+            "es",
+            "--fail-on",
+            "high",
+            "--html",
+            str(html_out),
+            "--sarif",
+            str(sarif_out),
+        ]
+    )
+    imp_out = capsys.readouterr().out
+    assert imp_code == 1
+    assert "20/100" in imp_out
+    assert "high_risk_annex_iii" in imp_out
+    assert "<!DOCTYPE html>" in html_out.read_text(encoding="utf-8")
+    sarif_data = json.loads(sarif_out.read_text(encoding="utf-8"))
+    assert len(sarif_data["runs"][0]["results"]) == 4
+
+    assert main(["promptfoo", "import", str(tmp_path / "missing.json")]) == 2
+    capsys.readouterr()
