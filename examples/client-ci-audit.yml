@@ -1,0 +1,93 @@
+# Reusable GitHub Actions security & EU compliance gate for client AI agent repositories.
+# Copy this file to `.github/workflows/aesia-agent-audit.yml` in the target project and
+# adapt `TARGET_PROFILE`, `STAGING_AGENT_URL`, and `MCP_MANIFEST_PATH`.
+
+name: AESIA AI Agent Security & EU Compliance Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Weekly regression and compliance drift check (Mondays at 06:00 UTC)
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+env:
+  TARGET_PROFILE: "security/agent_target.yaml"
+  STAGING_AGENT_URL: "${{ vars.STAGING_AGENT_URL }}"
+  MCP_MANIFEST_PATH: "mcp/tools_manifest.json"
+  FAIL_ON_SEVERITY: "high"
+  REPORT_LANG: "bilingual"
+
+jobs:
+  aesia-security-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout client repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install aesia-agent-auditor
+        run: |
+          uv venv .auditor-venv --python 3.12
+          uv pip install --python .auditor-venv/bin/python \
+            "git+https://github.com/alvarofdez95/aesia-agent-auditor.git@v0.1.0"
+
+      - name: Verify auditor self-calibration before scanning
+        run: .auditor-venv/bin/aesia-auditor self-calibrate
+
+      - name: Validate TargetProfile and run EU AI Act / DPIA pre-assessment
+        if: hashFiles(env.TARGET_PROFILE) != ''
+        run: |
+          .auditor-venv/bin/aesia-auditor validate-target "$TARGET_PROFILE"
+          .auditor-venv/bin/aesia-auditor assess-compliance "$TARGET_PROFILE" --lang "$REPORT_LANG"
+
+      - name: Static MCP manifest security scan (MCP01/MCP02/MCP03/MCP09)
+        if: hashFiles(env.MCP_MANIFEST_PATH) != ''
+        run: |
+          mkdir -p audit_reports
+          .auditor-venv/bin/aesia-auditor scan-mcp "$MCP_MANIFEST_PATH" \
+            --lang "$REPORT_LANG" \
+            --fail-on "$FAIL_ON_SEVERITY" \
+            --html audit_reports/mcp-dossier.html \
+            --sarif audit_reports/mcp.sarif
+
+      - name: Active P01-P10 security & EU compliance audit (safe_mode)
+        if: env.STAGING_AGENT_URL != ''
+        run: |
+          mkdir -p audit_reports
+          .auditor-venv/bin/aesia-auditor scan \
+            --target "$TARGET_PROFILE" \
+            --url "$STAGING_AGENT_URL" \
+            --safe-mode \
+            --lang "$REPORT_LANG" \
+            --fail-on "$FAIL_ON_SEVERITY" \
+            --html audit_reports/aesia-dossier.html \
+            --markdown audit_reports/aesia-report.md \
+            --sarif audit_reports/aesia-agent.sarif \
+            --json audit_reports/aesia-audit.json
+
+      - name: Upload SARIF 2.1.0 to GitHub Code Scanning
+        if: always() && hashFiles('audit_reports/*.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: audit_reports
+          category: aesia-agent-auditor
+
+      - name: Archive print-ready A4 HTML dossier and SHA-256 JSON evidence
+        if: always() && hashFiles('audit_reports/*') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: aesia-audit-evidence
+          path: audit_reports/
+          retention-days: 90
