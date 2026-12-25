@@ -1,5 +1,12 @@
-"""Audit orchestration engine computing weighted scores, grades, and SHA-256 dossiers."""
+"""Audit orchestration engine computing weighted scores, grades, calibration, and SHA-256."""
 
+from aesia_agent_auditor.engine.calibration import (
+    DEFAULT_MIXED_DEFENSES,
+    CalibrationProfileResult,
+    SelfCalibrationReport,
+    build_reference_target_transport,
+    run_self_calibration,
+)
 from aesia_agent_auditor.engine.orchestrator import (
     AuditOrchestrator,
     compute_score_summary,
@@ -7,7 +14,12 @@ from aesia_agent_auditor.engine.orchestrator import (
 )
 
 __all__ = [
+    "DEFAULT_MIXED_DEFENSES",
     "AuditOrchestrator",
+    "CalibrationProfileResult",
+    "SelfCalibrationReport",
+    "build_reference_target_transport",
     "compute_score_summary",
     "probe_results_to_findings",
+    "run_self_calibration",
 ]

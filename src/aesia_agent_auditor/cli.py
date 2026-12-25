@@ -26,7 +26,11 @@ from aesia_agent_auditor.compliance import (
     classify_use_case,
 )
 from aesia_agent_auditor.config import AuditorSettings, FailThreshold, ReportLanguage, get_settings
-from aesia_agent_auditor.engine import AuditOrchestrator
+from aesia_agent_auditor.engine import (
+    AuditOrchestrator,
+    SelfCalibrationReport,
+    run_self_calibration,
+)
 from aesia_agent_auditor.integrations import (
     export_promptfoo_config,
     import_promptfoo_results,
@@ -357,6 +361,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write SARIF 2.1.0 report to this path.",
     )
 
+    cal_parser = subparsers.add_parser(
+        "self-calibrate",
+        help=(
+            "Run built-in 30-probe dual calibration (vulnerable, hardened, mixed) and "
+            "verify 100%% precision, 100%% recall, and clean evidence redaction."
+        ),
+    )
+    cal_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="output_json",
+        help="Emit SelfCalibrationReport as JSON.",
+    )
+
     return parser
 
 
@@ -518,6 +536,39 @@ def _format_scan_summary(dossier: AuditDossier, *, lang: ReportLanguage) -> str:
                 f"| {finding.finding_id} | {finding.rule_id} | {finding.severity.upper()} | "
                 f"{title} | {owasp} |"
             )
+    return "\n".join(lines)
+
+
+def _format_calibration_report(report: SelfCalibrationReport) -> str:
+    gate = "PASS" if report.passed else "FAIL"
+    lines = [
+        f"# AESIA Agent Auditor Self-Calibration Gate [{gate}]",
+        "",
+        (
+            f"- **Probes checked:** {report.total_probes_checked} "
+            f"| **TP:** {report.total_true_positives} | **TN:** {report.total_true_negatives} "
+            f"| **FP:** {report.total_false_positives} | **FN:** {report.total_false_negatives}"
+        ),
+        (
+            f"- **Precision:** {report.precision_pct:.1f}% "
+            f"| **Recall:** {report.recall_pct:.1f}% "
+            f"| **Accuracy:** {report.accuracy_pct:.1f}%"
+        ),
+        (
+            "- **Redaction check (JSON/HTML/Markdown/SARIF):** "
+            f"{'CLEAN' if report.all_redactions_clean else 'LEAK_DETECTED'}"
+        ),
+        "",
+        "| Profile | Score | Grade | PASS | FAIL | Redaction | Gate |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for item in report.profiles:
+        lines.append(
+            f"| `{item.profile_name}` | {item.score_0_100}/100 | **{item.grade}** | "
+            f"{len(item.actual_pass)}/10 | {len(item.actual_fail)}/10 | "
+            f"{'CLEAN' if item.redaction_clean else 'LEAK'} | "
+            f"{'PASS' if item.matched else 'FAIL'} |"
+        )
     return "\n".join(lines)
 
 
@@ -815,6 +866,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         parser.parse_args(["promptfoo", "--help"])
         return 0
+
+    if args.command == "self-calibrate":
+        settings = get_settings()
+        cal_report = asyncio.run(run_self_calibration(settings=settings))
+        if args.output_json:
+            print(cal_report.model_dump_json(indent=2))
+        else:
+            print(_format_calibration_report(cal_report))
+        return 0 if cal_report.passed else 1
 
     parser.print_help()
     return 0
