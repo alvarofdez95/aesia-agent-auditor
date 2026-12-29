@@ -179,6 +179,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated allow-list of approved MCP tool names for MCP09 Shadow detection.",
     )
     mcp_parser.add_argument(
+        "--require-pinning",
+        action="store_true",
+        default=False,
+        help="Require immutable version and SHA-256 digest pinning on every tool (MCP04).",
+    )
+    mcp_parser.add_argument(
         "--lang",
         choices=("es", "en", "bilingual"),
         default=None,
@@ -768,7 +774,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             else None
         )
         try:
-            report = scan_mcp_manifest_file(args.manifest, allowed_tools=allowed)
+            report = scan_mcp_manifest_file(
+                args.manifest,
+                allowed_tools=allowed,
+                require_pinning=args.require_pinning,
+            )
         except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
             print(f"MCP scan error:\n{exc}")
             return 2
