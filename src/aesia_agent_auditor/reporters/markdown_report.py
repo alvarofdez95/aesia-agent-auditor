@@ -9,6 +9,13 @@ from aesia_agent_auditor.compliance import (
 )
 from aesia_agent_auditor.config import ReportLanguage
 from aesia_agent_auditor.models import AuditDossier, AuditFinding, RiskGrade, ScoreSummary
+from aesia_agent_auditor.reporters.executive import (
+    build_annex_iv_iso42001_notes,
+    compute_aesia_checklist,
+    compute_owasp_coverage,
+    compute_remediation_roadmap,
+    rule_range_label,
+)
 from aesia_agent_auditor.scanners import MCPStaticScanReport
 
 _SEVERITY_ORDER: dict[Severity, int] = {
@@ -187,9 +194,10 @@ def render_markdown_report(
         lines.append("")
 
     if dossier.probe_results:
+        rule_span = rule_range_label(dossier)
         sec3_title = t(
-            "Matriz técnica OWASP / UE / AESIA (P01-P10)",
-            "OWASP / EU / AESIA Technical Matrix (P01-P10)",
+            f"Matriz técnica OWASP / UE / AESIA ({rule_span})",
+            f"OWASP / EU / AESIA Technical Matrix ({rule_span})",
         )
         col_status = t("Estado", "Status")
         col_sev = t("Severidad", "Severity")
@@ -211,6 +219,54 @@ def render_markdown_report(
                 f"{title} | {owasp} | {aesia} |"
             )
         lines.append("")
+
+    agentic_cov, mcp_cov = compute_owasp_coverage(dossier)
+    aesia_checks = compute_aesia_checklist(dossier)
+    roadmap = compute_remediation_roadmap(dossier)
+    readiness_notes = build_annex_iv_iso42001_notes(dossier, active_lang)
+
+    cov_title = t(
+        "Cobertura OWASP Agentic/MCP y checklist Guías AESIA",
+        "OWASP Agentic/MCP Coverage & AESIA Guides Checklist",
+    )
+    lines.extend(
+        [
+            f"### {cov_title}",
+            "",
+            "- **OWASP Agentic (`ASI01`-`ASI10`):** "
+            + ", ".join(f"`{e.code}:{e.status}`" for e in agentic_cov),
+            "- **OWASP MCP (`MCP01`-`MCP10`):** "
+            + ", ".join(f"`{e.code}:{e.status}`" for e in mcp_cov),
+            "",
+            f"| {t('Guía AESIA', 'AESIA Guide')} | {t('Estado', 'Status')} | "
+            f"{t('Reglas', 'Rules')} |",
+            "| :--- | :---: | :--- |",
+        ]
+    )
+    for guide in aesia_checks:
+        g_lbl = localized_text(guide.label_es, guide.label_en, active_lang)
+        g_rules = ", ".join(guide.rule_ids) if guide.rule_ids else "-"
+        lines.append(f"| {g_lbl} | `{guide.status}` | {g_rules} |")
+
+    roadmap_title = t(
+        "Hoja de ruta de remediación por plazos y preparación Anexo IV / ISO 42001",
+        "Time-Phased Remediation Roadmap & Annex IV / ISO 42001 Readiness",
+    )
+    lines.extend(["", f"### {roadmap_title}", ""])
+    for key, lbl_es, lbl_en in (
+        ("0-7d", "0-7 días (CRITICAL)", "0-7 days (CRITICAL)"),
+        ("7-30d", "7-30 días (HIGH)", "7-30 days (HIGH)"),
+        ("30-90d", "30-90 días (MEDIUM/LOW)", "30-90 days (MEDIUM/LOW)"),
+    ):
+        bucket_items = roadmap[key]
+        if bucket_items:
+            summary_items = ", ".join(f"`{f.rule_id}` ({f.finding_id})" for f in bucket_items)
+        else:
+            summary_items = t("Sin hallazgos pendientes", "No pending findings")
+        lines.append(f"- **{t(lbl_es, lbl_en)}:** {summary_items}")
+    for note in readiness_notes:
+        lines.append(f"- {note}")
+    lines.append("")
 
     sorted_findings = _sorted_findings(dossier.findings)
     sec4_title = t(
@@ -271,6 +327,7 @@ def render_markdown_report(
             f"> {disclaimer}",
             "",
             f"- **Evidence SHA-256:** `{dossier.evidence_sha256}`",
+            "- **Verify integrity:** `aesia-auditor verify <dossier.json>`",
         ]
     )
     return "\n".join(lines)

@@ -32,6 +32,10 @@ from aesia_agent_auditor.models.target import (
     redact_headers_for_export,
     resolve_header_templates,
 )
+from aesia_agent_auditor.models.templates import (
+    TargetTemplateKind,
+    generate_target_profile_yaml,
+)
 
 __all__ = [
     "AgentConnector",
@@ -53,8 +57,10 @@ __all__ = [
     "SQLConnector",
     "ScoreSummary",
     "TargetProfile",
+    "TargetTemplateKind",
     "UseCaseProfile",
     "default_profiles_dir",
+    "generate_target_profile_yaml",
     "list_bundled_presets",
     "load_and_verify_dossier",
     "load_target_profile",
