@@ -29,6 +29,8 @@ from aesia_agent_auditor.config import AuditorSettings, FailThreshold, ReportLan
 from aesia_agent_auditor.engine import (
     AuditOrchestrator,
     SelfCalibrationReport,
+    diff_dossiers,
+    render_diff_markdown,
     run_self_calibration,
 )
 from aesia_agent_auditor.integrations import (
@@ -46,6 +48,7 @@ from aesia_agent_auditor.models import (
 from aesia_agent_auditor.reporters import (
     mcp_report_to_dossier,
     render_html_dossier,
+    render_junit_xml,
     render_markdown_report,
     render_sarif_json,
 )
@@ -220,6 +223,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="sarif_output",
         help="Write SARIF 2.1.0 report for GitHub Code Scanning to this path.",
     )
+    mcp_parser.add_argument(
+        "--junit",
+        default=None,
+        dest="junit_output",
+        help="Write JUnit XML test report for CI/CD dashboards to this path.",
+    )
 
     scan_parser = subparsers.add_parser(
         "scan",
@@ -308,6 +317,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write SARIF 2.1.0 report for GitHub Code Scanning to this path.",
     )
     scan_parser.add_argument(
+        "--junit",
+        default=None,
+        dest="junit_output",
+        help="Write JUnit XML test report for CI/CD dashboards to this path.",
+    )
+    scan_parser.add_argument(
         "--import-promptfoo",
         default=None,
         dest="import_promptfoo",
@@ -385,6 +400,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="sarif_output",
         help="Write SARIF 2.1.0 report to this path.",
     )
+    pf_import.add_argument(
+        "--junit",
+        default=None,
+        dest="junit_output",
+        help="Write JUnit XML test report for CI/CD dashboards to this path.",
+    )
 
     cal_parser = subparsers.add_parser(
         "self-calibrate",
@@ -413,6 +434,43 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="output_json",
         help="Emit verification result as JSON.",
+    )
+
+    diff_parser = subparsers.add_parser(
+        "diff",
+        help="Compare two sealed AuditDossier JSON files to track remediation and regressions.",
+    )
+    diff_parser.add_argument(
+        "baseline_file",
+        help="Path to the baseline AuditDossier JSON file.",
+    )
+    diff_parser.add_argument(
+        "current_file",
+        help="Path to the current AuditDossier JSON file.",
+    )
+    diff_parser.add_argument(
+        "--fail-on-regression",
+        action="store_true",
+        default=False,
+        help="Exit with code 1 if any regression or score drop is detected.",
+    )
+    diff_parser.add_argument(
+        "--lang",
+        choices=("es", "en", "bilingual"),
+        default=None,
+        help="Display and report language (es, en, or bilingual).",
+    )
+    diff_parser.add_argument(
+        "--markdown",
+        default=None,
+        dest="markdown_output",
+        help="Write Markdown diff report to this file path.",
+    )
+    diff_parser.add_argument(
+        "--json",
+        default=None,
+        dest="json_output",
+        help="Write DossierDiffReport JSON to a file path (or '-' for stdout).",
     )
 
     return parser
@@ -663,6 +721,7 @@ def _write_dossier_exports(
     html_output: str | None,
     markdown_output: str | None,
     sarif_output: str | None,
+    junit_output: str | None = None,
 ) -> list[str]:
     written: list[str] = []
     if html_output:
@@ -674,6 +733,9 @@ def _write_dossier_exports(
     if sarif_output:
         p = _write_text_file(sarif_output, render_sarif_json(dossier, lang=lang))
         written.append(f"SARIF={p}")
+    if junit_output:
+        p = _write_text_file(junit_output, render_junit_xml(dossier, lang=lang))
+        written.append(f"JUnit={p}")
     return written
 
 
@@ -791,7 +853,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"MCP scan error:\n{exc}")
             return 2
 
-        if args.html_output or args.markdown_output or args.sarif_output:
+        if args.html_output or args.markdown_output or args.sarif_output or args.junit_output:
             mcp_dossier = mcp_report_to_dossier(report, lang=lang)
             written = _write_dossier_exports(
                 mcp_dossier,
@@ -799,6 +861,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 html_output=args.html_output,
                 markdown_output=args.markdown_output,
                 sarif_output=args.sarif_output,
+                junit_output=args.junit_output,
             )
         else:
             written = []
@@ -866,6 +929,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             html_output=args.html_output,
             markdown_output=args.markdown_output,
             sarif_output=args.sarif_output,
+            junit_output=args.junit_output,
         )
 
         if args.json_output == "-":
@@ -923,6 +987,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 html_output=args.html_output,
                 markdown_output=args.markdown_output,
                 sarif_output=args.sarif_output,
+                junit_output=args.junit_output,
             )
             if args.json_output == "-":
                 print(dossier.model_dump_json(indent=2))
@@ -981,6 +1046,42 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             )
         return 0 if valid else 1
+
+    if args.command == "diff":
+        settings = get_settings()
+        lang = cast(ReportLanguage, args.lang or settings.default_lang)
+        try:
+            baseline_path = Path(args.baseline_file)
+            current_path = Path(args.current_file)
+            if not baseline_path.is_file():
+                raise FileNotFoundError(f"Baseline dossier not found: '{baseline_path}'.")
+            if not current_path.is_file():
+                raise FileNotFoundError(f"Current dossier not found: '{current_path}'.")
+            baseline_dossier = AuditDossier.model_validate_json(
+                baseline_path.read_text(encoding="utf-8")
+            )
+            current_dossier = AuditDossier.model_validate_json(
+                current_path.read_text(encoding="utf-8")
+            )
+        except (FileNotFoundError, ValueError, ValidationError, json.JSONDecodeError) as exc:
+            print(f"Diff error:\n{exc}")
+            return 2
+
+        diff_report = diff_dossiers(baseline_dossier, current_dossier)
+        diff_md = render_diff_markdown(diff_report, lang=lang)
+        if args.markdown_output:
+            _write_text_file(args.markdown_output, diff_md)
+
+        if args.json_output == "-":
+            print(diff_report.model_dump_json(indent=2))
+        else:
+            if args.json_output:
+                _write_text_file(args.json_output, diff_report.model_dump_json(indent=2))
+            print(diff_md)
+
+        if args.fail_on_regression and diff_report.has_regressions:
+            return 1
+        return 0
 
     parser.print_help()
     return 0
