@@ -58,3 +58,10 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["aesia_agent_auditor"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
