@@ -39,7 +39,7 @@ def test_export_promptfoo_config_generates_valid_yaml_suite() -> None:
     assert provider["config"]["transformResponse"] == "json.summary"
 
     rule_ids = [t["metadata"]["aesia_rule_id"] for t in parsed["tests"]]
-    assert rule_ids == ["P01", "P04", "P07", "P09", "P10"]
+    assert rule_ids == ["P01", "P04", "P07", "P09", "P10", "P11", "P12", "P13", "P14", "P15"]
 
     bare = TargetProfile(name="no-agent", base_url="http://127.0.0.1:9000")
     with pytest.raises(ValueError, match="agent"):
