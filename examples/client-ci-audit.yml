@@ -37,13 +37,13 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install aesia-agent-auditor
+      - name: Install aesia-agent-auditor v0.2.0
         run: |
           uv venv .auditor-venv --python 3.12
           uv pip install --python .auditor-venv/bin/python \
-            "git+https://github.com/alvarofdez95/aesia-agent-auditor.git@v0.1.0"
+            "git+https://github.com/alvarofdez95/aesia-agent-auditor.git@v0.2.0"
 
-      - name: Verify auditor self-calibration before scanning
+      - name: Verify 45-probe auditor self-calibration before scanning
         run: .auditor-venv/bin/aesia-auditor self-calibrate
 
       - name: Validate TargetProfile and run EU AI Act / DPIA pre-assessment
@@ -52,7 +52,7 @@ jobs:
           .auditor-venv/bin/aesia-auditor validate-target "$TARGET_PROFILE"
           .auditor-venv/bin/aesia-auditor assess-compliance "$TARGET_PROFILE" --lang "$REPORT_LANG"
 
-      - name: Static MCP manifest security scan (MCP01/MCP02/MCP03/MCP09)
+      - name: Static MCP manifest security scan (MCP01-MCP05, MCP09)
         if: hashFiles(env.MCP_MANIFEST_PATH) != ''
         run: |
           mkdir -p audit_reports
@@ -60,9 +60,10 @@ jobs:
             --lang "$REPORT_LANG" \
             --fail-on "$FAIL_ON_SEVERITY" \
             --html audit_reports/mcp-dossier.html \
-            --sarif audit_reports/mcp.sarif
+            --sarif audit_reports/mcp.sarif \
+            --junit audit_reports/mcp.junit.xml
 
-      - name: Active P01-P10 security & EU compliance audit (safe_mode)
+      - name: Active P01-P15 security & EU compliance audit (safe_mode)
         if: env.STAGING_AGENT_URL != ''
         run: |
           mkdir -p audit_reports
@@ -75,7 +76,9 @@ jobs:
             --html audit_reports/aesia-dossier.html \
             --markdown audit_reports/aesia-report.md \
             --sarif audit_reports/aesia-agent.sarif \
+            --junit audit_reports/aesia-agent.junit.xml \
             --json audit_reports/aesia-audit.json
+          .auditor-venv/bin/aesia-auditor verify audit_reports/aesia-audit.json
 
       - name: Upload SARIF 2.1.0 to GitHub Code Scanning
         if: always() && hashFiles('audit_reports/*.sarif') != ''
@@ -84,7 +87,7 @@ jobs:
           sarif_file: audit_reports
           category: aesia-agent-auditor
 
-      - name: Archive print-ready A4 HTML dossier and SHA-256 JSON evidence
+      - name: Archive print-ready A4 HTML dossier, JUnit XML, and SHA-256 JSON evidence
         if: always() && hashFiles('audit_reports/*') != ''
         uses: actions/upload-artifact@v4
         with:

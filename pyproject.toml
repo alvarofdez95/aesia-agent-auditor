@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aesia-agent-auditor"
-version = "0.1.0"
+version = "0.2.0"
 description = "Automated security and European compliance auditor for enterprise AI agents (OWASP Agentic/MCP Top 10, EU AI Act, GDPR, AESIA Guides)."
 readme = "README.md"
 requires-python = ">=3.12"
