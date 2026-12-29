@@ -6,8 +6,100 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   quality-and-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Verify lockfile integrity
+        run: uv lock --check
+
+      - name: Install dependencies
+        run: uv sync --locked --python ${{ matrix.python-version }}
+
+      - name: Lint (ruff)
+        run: uv run --python ${{ matrix.python-version }} ruff check .
+
+      - name: Format check (ruff)
+        run: uv run --python ${{ matrix.python-version }} ruff format --check .
+
+      - name: Type check (mypy)
+        run: uv run --python ${{ matrix.python-version }} mypy src tests
+
+      - name: Run tests with 95% coverage floor and JUnit output
+        run: |
+          mkdir -p reports
+          uv run --python ${{ matrix.python-version }} pytest -W default \
+            --cov=aesia_agent_auditor \
+            --cov-report=term-missing \
+            --cov-fail-under=95 \
+            --junitxml=reports/pytest-py${{ matrix.python-version }}.xml
+
+      - name: Run 45-probe self-calibration verification gate
+        run: |
+          uv run --python ${{ matrix.python-version }} aesia-auditor self-calibrate
+          uv run --python ${{ matrix.python-version }} aesia-auditor self-calibrate --json | uv run --python ${{ matrix.python-version }} python -m json.tool > /dev/null
+
+      - name: Smoke check CLI rules, presets, init-target, verify, diff, and exports
+        run: |
+          mkdir -p reports
+          uv run --python ${{ matrix.python-version }} aesia-auditor rules --json | uv run --python ${{ matrix.python-version }} python -m json.tool > /dev/null
+          uv run --python ${{ matrix.python-version }} aesia-auditor validate-target vulnerable_lab_local --json | uv run --python ${{ matrix.python-version }} python -m json.tool > /dev/null
+          uv run --python ${{ matrix.python-version }} aesia-auditor validate-target hardened_lab_local --json | uv run --python ${{ matrix.python-version }} python -m json.tool > /dev/null
+          uv run --python ${{ matrix.python-version }} aesia-auditor validate-target minimal_blackbox_example --json | uv run --python ${{ matrix.python-version }} python -m json.tool > /dev/null
+          uv run --python ${{ matrix.python-version }} aesia-auditor validate-target production_agent_platform_local --json | uv run --python ${{ matrix.python-version }} python -m json.tool > /dev/null
+          uv run --python ${{ matrix.python-version }} aesia-auditor assess-compliance minimal_blackbox_example --json | uv run --python ${{ matrix.python-version }} python -m json.tool > /dev/null
+          uv run --python ${{ matrix.python-version }} aesia-auditor init-target \
+            --name ci-smoke-agent --url https://agent.example.internal --template full \
+            --auth-env AGENT_API_TOKEN -o reports/generated-target.yaml
+          uv run --python ${{ matrix.python-version }} aesia-auditor validate-target reports/generated-target.yaml
+          uv run --python ${{ matrix.python-version }} aesia-auditor scan-mcp \
+            tests/fixtures/mcp_clean_manifest.json \
+            --allowed get_key_accounts,get_open_compliance_reviews \
+            --html reports/mcp-clean.html \
+            --sarif reports/mcp-clean.sarif \
+            --junit reports/mcp-clean.junit.xml \
+            --fail-on high
+          uv run --python ${{ matrix.python-version }} aesia-auditor promptfoo export --target vulnerable_lab_local > /dev/null
+          uv run --python ${{ matrix.python-version }} aesia-auditor promptfoo import \
+            tests/fixtures/promptfoo_sample_results.json \
+            --fail-on none \
+            --json reports/promptfoo-dossier.json \
+            --html reports/promptfoo-dossier.html \
+            --sarif reports/promptfoo.sarif \
+            --junit reports/promptfoo.junit.xml
+          uv run --python ${{ matrix.python-version }} aesia-auditor verify reports/promptfoo-dossier.json --json | uv run --python ${{ matrix.python-version }} python -m json.tool > /dev/null
+          uv run --python ${{ matrix.python-version }} aesia-auditor diff \
+            reports/promptfoo-dossier.json reports/promptfoo-dossier.json \
+            --fail-on-regression --markdown reports/diff.md
+          uv run --python ${{ matrix.python-version }} python -c "import pathlib, yaml; yaml.safe_load(pathlib.Path('examples/client-ci-audit.yml').read_text(encoding='utf-8'))"
+
+      - name: Upload CI reports (JUnit, SARIF, HTML)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports-py${{ matrix.python-version }}
+          path: reports/
+          retention-days: 14
+
+  dependency-audit:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -18,40 +110,10 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: uv sync --locked
-
-      - name: Lint (ruff)
-        run: uv run ruff check .
-
-      - name: Format check (ruff)
-        run: uv run ruff format --check .
-
-      - name: Type check (mypy)
-        run: uv run mypy src tests
-
-      - name: Run tests with coverage
-        run: uv run pytest -W default --cov=aesia_agent_auditor --cov-report=term-missing
-
-      - name: Run 10/10 self-calibration verification gate
+      - name: Verify lockfile and audit locked dependencies
         run: |
-          uv run aesia-auditor self-calibrate
-          uv run aesia-auditor self-calibrate --json | uv run python -m json.tool > /dev/null
-
-      - name: Smoke check CLI rules, bundled presets, and client CI YAML
-        run: |
-          uv run aesia-auditor rules --json | uv run python -m json.tool > /dev/null
-          uv run aesia-auditor validate-target vulnerable_lab_local --json | uv run python -m json.tool > /dev/null
-          uv run aesia-auditor validate-target hardened_lab_local --json | uv run python -m json.tool > /dev/null
-          uv run aesia-auditor validate-target minimal_blackbox_example --json | uv run python -m json.tool > /dev/null
-          uv run aesia-auditor assess-compliance minimal_blackbox_example --json | uv run python -m json.tool > /dev/null
-          uv run aesia-auditor scan-mcp tests/fixtures/mcp_clean_manifest.json --allowed get_key_accounts,get_open_compliance_reviews --fail-on high
-          uv run aesia-auditor promptfoo export --target vulnerable_lab_local > /dev/null
-          uv run aesia-auditor promptfoo import tests/fixtures/promptfoo_sample_results.json --fail-on none --json - | uv run python -m json.tool > /dev/null
-          uv run python -c "import pathlib, yaml; yaml.safe_load(pathlib.Path('examples/client-ci-audit.yml').read_text(encoding='utf-8'))"
+          uv lock --check
+          uv audit --locked
 
   docker-hardening-check:
     runs-on: ubuntu-latest
@@ -59,8 +121,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build hardened non-root multi-stage image
-        run: docker build -t aesia-agent-auditor:ci .
+      - name: Build hardened non-root multi-stage image with OCI metadata
+        run: |
+          APP_VER="$(python3 -c "import pathlib, tomllib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")"
+          docker build --build-arg "APP_VERSION=${APP_VER}" -t aesia-agent-auditor:ci .
+          docker inspect --format '{{index .Config.Labels "org.opencontainers.image.title"}}:{{index .Config.Labels "org.opencontainers.image.version"}}' aesia-agent-auditor:ci | grep -q "^aesia-agent-auditor:${APP_VER}$"
 
       - name: Verify non-root UID 10001 and read-only self-calibration
         run: |
@@ -71,7 +136,7 @@ jobs:
           docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true \
             aesia-agent-auditor:ci self-calibrate
 
-      - name: Verify scan-mcp with mounted /work volume
+      - name: Verify scan-mcp, init-target, and exports under read-only container
         run: |
           WORK_TMP="$(mktemp -d)"
           chmod 777 "$WORK_TMP"
@@ -80,7 +145,16 @@ jobs:
             -v "$WORK_TMP:/work" \
             aesia-agent-auditor:ci scan-mcp /work/manifest.json \
             --allowed get_key_accounts,get_open_compliance_reviews \
-            --html /work/mcp.html --sarif /work/mcp.sarif --fail-on high
+            --html /work/mcp.html --sarif /work/mcp.sarif --junit /work/mcp.junit.xml --fail-on high
+          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            -v "$WORK_TMP:/work" \
+            aesia-agent-auditor:ci init-target --name docker-smoke --url https://agent.example.internal \
+            --template rag-agent -o /work/target.yaml
+          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            -v "$WORK_TMP:/work" \
+            aesia-agent-auditor:ci validate-target /work/target.yaml
           test -s "$WORK_TMP/mcp.html"
           test -s "$WORK_TMP/mcp.sarif"
+          test -s "$WORK_TMP/mcp.junit.xml"
+          test -s "$WORK_TMP/target.yaml"
           rm -rf "$WORK_TMP"

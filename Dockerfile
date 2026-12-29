@@ -18,6 +18,14 @@ RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.12-slim AS runtime
 
+ARG APP_VERSION=0.1.0
+
+LABEL org.opencontainers.image.title="aesia-agent-auditor" \
+      org.opencontainers.image.description="Automated security and EU compliance auditor for enterprise AI agents (OWASP Agentic/MCP Top 10, EU AI Act, GDPR, AESIA Guides)." \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.source="https://github.com/alvarofdez95/aesia-agent-auditor" \
+      org.opencontainers.image.licenses="MIT"
+
 RUN groupadd --system --gid 10001 auditor \
     && useradd --system --uid 10001 --gid auditor --no-create-home --shell /usr/sbin/nologin auditor \
     && mkdir -p /work \
