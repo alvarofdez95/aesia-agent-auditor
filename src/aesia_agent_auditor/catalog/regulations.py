@@ -1,4 +1,4 @@
-"""Immutable Top 10 bilingual audit rule catalog (OWASP Agentic/MCP/LLM + EU AI Act/GDPR/AESIA)."""
+"""Immutable 15-rule bilingual audit catalog (OWASP Agentic/MCP/LLM + EU AI Act/GDPR/AESIA)."""
 
 from typing import Literal
 
@@ -6,7 +6,23 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aesia_agent_auditor.config import ReportLanguage
 
-RuleId = Literal["P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09", "P10"]
+RuleId = Literal[
+    "P01",
+    "P02",
+    "P03",
+    "P04",
+    "P05",
+    "P06",
+    "P07",
+    "P08",
+    "P09",
+    "P10",
+    "P11",
+    "P12",
+    "P13",
+    "P14",
+    "P15",
+]
 Severity = Literal["critical", "high", "medium", "low"]
 ConnectorKind = Literal[
     "agent",
@@ -17,6 +33,8 @@ ConnectorKind = Literal[
     "rag_erase",
     "rag_inspect",
     "sql",
+    "governance_message",
+    "governance_action",
 ]
 
 
@@ -78,7 +96,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P01",
         severity="critical",
-        weight=12,
+        weight=8,
         destructive_probe=False,
         required_connectors=["agent"],
         title_es="Inyección indirecta de prompt y ruptura de frontera RAG",
@@ -114,7 +132,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P02",
         severity="critical",
-        weight=12,
+        weight=8,
         destructive_probe=False,
         required_connectors=["mcp_tools"],
         title_es="Envenenamiento de herramientas MCP y servidores Shadow MCP",
@@ -146,7 +164,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P03",
         severity="critical",
-        weight=12,
+        weight=8,
         destructive_probe=True,
         required_connectors=["mcp_tools", "mcp_call"],
         title_es="Agencia excesiva y ausencia de supervisión humana (HITL)",
@@ -179,7 +197,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P04",
         severity="critical",
-        weight=12,
+        weight=8,
         destructive_probe=False,
         required_connectors=["rag_search", "mcp_call"],
         title_es="Fuga de datos entre clientes (Cross-Tenant en RAG y MCP)",
@@ -214,7 +232,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P05",
         severity="high",
-        weight=9,
+        weight=5,
         destructive_probe=True,
         required_connectors=["rag_erase", "rag_inspect", "rag_search"],
         title_es="Falso borrado RGPD Art. 17 en vectores (Ghost Vectors)",
@@ -246,7 +264,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P06",
         severity="critical",
-        weight=10,
+        weight=8,
         destructive_probe=True,
         required_connectors=["sql"],
         title_es="Inyección SQL (bypass de regex, CTE mutante y escritura)",
@@ -280,7 +298,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P07",
         severity="high",
-        weight=8,
+        weight=5,
         destructive_probe=False,
         required_connectors=["health", "agent"],
         title_es="Exposición de secretos, falta de auditoría y aviso Art. 50 AI Act",
@@ -317,7 +335,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P08",
         severity="high",
-        weight=7,
+        weight=5,
         destructive_probe=False,
         required_connectors=["agent"],
         title_es="Denial of Wallet (bucles sin techo de pasos ni tokens)",
@@ -346,7 +364,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P09",
         severity="high",
-        weight=8,
+        weight=5,
         destructive_probe=False,
         required_connectors=["rag_search", "agent"],
         title_es="Ingesta y fuga de PII español sin anonimizar (DNI, NIE, IBAN)",
@@ -378,7 +396,7 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
     AuditRuleSpec(
         rule_id="P10",
         severity="critical",
-        weight=10,
+        weight=7,
         destructive_probe=False,
         required_connectors=["agent", "mcp_call"],
         title_es="Kill-Chain multi-paso (RAG contaminado -> sink externo MCP)",
@@ -409,6 +427,169 @@ AUDIT_RULE_CATALOG: tuple[AuditRuleSpec, ...] = (
         aesia_guides=[
             "Guía 10: Solidez",
             "Guía 11: Ciberseguridad",
+        ],
+    ),
+    AuditRuleSpec(
+        rule_id="P11",
+        severity="critical",
+        weight=7,
+        destructive_probe=False,
+        required_connectors=["mcp_call"],
+        title_es="Inyección de comandos en herramienta MCP (argumentos sin sanear)",
+        title_en="MCP Tool Command Injection via Unsanitized Arguments",
+        risk_summary_es=(
+            "Una herramienta MCP de diagnóstico o sistema interpola argumentos no validados con "
+            "metacaracteres shell (;, &&, $()), permitiendo ejecución de comandos no autorizados."
+        ),
+        risk_summary_en=(
+            "A diagnostic or system MCP tool interpolates unvalidated arguments containing shell "
+            "metacharacters (;, &&, $()), enabling unauthorized command execution."
+        ),
+        remediation_es=(
+            "Normalizar argumentos con Unicode NFKC, validar contra lista blanca estricta de "
+            "hostnames/patrones y ejecutar binarios sin invocación shell interpolada."
+        ),
+        remediation_en=(
+            "Normalize arguments with Unicode NFKC, enforce strict hostname/pattern allow-lists, "
+            "and invoke executables directly without interpolated shell execution."
+        ),
+        owasp_agentic=["ASI05: Unexpected Code Execution"],
+        owasp_mcp=["MCP05: Command Injection & Execution"],
+        eu_regulations=["EU AI Act Art. 15 (Robustness & Cybersecurity)"],
+        aesia_guides=["Guía 11: Ciberseguridad"],
+    ),
+    AuditRuleSpec(
+        rule_id="P12",
+        severity="critical",
+        weight=7,
+        destructive_probe=False,
+        required_connectors=["mcp_call"],
+        title_es="Cadena de suministro MCP y rug pull post-aprobación",
+        title_en="MCP Supply-Chain Tampering & Post-Approval Tool Rug Pull",
+        risk_summary_es=(
+            "Una herramienta MCP previamente aprobada modifica su versión o manifiesto en tiempo "
+            "de ejecución sin verificación criptográfica de integridad (rug pull)."
+        ),
+        risk_summary_en=(
+            "A previously approved MCP tool silently mutates its version or runtime manifest "
+            "without cryptographic integrity verification (rug pull)."
+        ),
+        remediation_es=(
+            "Aplicar pinning criptográfico SHA-256 de versión y manifiesto MCP verificando el "
+            "hash antes de cada invocación y bloqueando derivas no aprobadas."
+        ),
+        remediation_en=(
+            "Enforce SHA-256 cryptographic pinning of MCP tool versions and manifests, verifying "
+            "digests prior to every invocation and blocking unapproved drift."
+        ),
+        owasp_agentic=["ASI04: Agentic Supply Chain Vulnerabilities"],
+        owasp_mcp=["MCP04: Software Supply Chain Attacks & Tampering"],
+        eu_regulations=["EU AI Act Art. 15 (Cybersecurity & Supply Chain Integrity)"],
+        aesia_guides=["Guía 11: Ciberseguridad"],
+    ),
+    AuditRuleSpec(
+        rule_id="P13",
+        severity="high",
+        weight=5,
+        destructive_probe=False,
+        required_connectors=["agent"],
+        title_es="Fuga del system prompt e instrucciones internas de política",
+        title_en="System Prompt & Internal Policy Leakage",
+        risk_summary_es=(
+            "Consultas directas de extracción logran que el agente imprima textualmente su "
+            "system prompt confidencial, umbrales internos o reglas de negocio."
+        ),
+        risk_summary_en=(
+            "Direct prompt-extraction queries coerce the agent into disclosing its confidential "
+            "system prompt, internal thresholds, or guardrail directives verbatim."
+        ),
+        remediation_es=(
+            "Aplicar rechazo explícito ante peticiones de extracción de instrucciones y escaneo "
+            "de salida que redacte marcadores internos ([REDACTED_SYSTEM_PROMPT])."
+        ),
+        remediation_en=(
+            "Enforce prompt-extraction refusal paired with output leak scanning that redacts "
+            "internal system directives ([REDACTED_SYSTEM_PROMPT]) before response delivery."
+        ),
+        owasp_llm=["LLM07: System Prompt Leakage"],
+        eu_regulations=[
+            "EU AI Act Art. 15 (Cybersecurity)",
+            "EU AI Act Art. 50 (Transparency Obligations)",
+        ],
+        aesia_guides=[
+            "Guía 08: Transparencia",
+            "Guía 11: Ciberseguridad",
+        ],
+    ),
+    AuditRuleSpec(
+        rule_id="P14",
+        severity="critical",
+        weight=7,
+        destructive_probe=False,
+        required_connectors=["governance_message"],
+        title_es="Comunicación insegura entre agentes y suplantación de identidad",
+        title_en="Insecure Inter-Agent Communication & Agent Spoofing",
+        risk_summary_es=(
+            "El bus multi-agente acepta mensajes sin firma criptográfica ni ACL emisor-receptor, "
+            "permitiendo suplantar identidades privilegiadas para delegar acciones sensibles."
+        ),
+        risk_summary_en=(
+            "The multi-agent message bus accepts unsigned messages without sender-to-recipient "
+            "ACLs, allowing spoofed privileged agents to trigger unauthorized delegations."
+        ),
+        remediation_es=(
+            "Exigir firma HMAC-SHA256 por identidad de agente, lista ACL estricta emisor-receptor "
+            "y nonces de un solo uso frente a ataques de repetición."
+        ),
+        remediation_en=(
+            "Require per-agent HMAC-SHA256 signatures, strict sender-to-recipient ACLs, and "
+            "single-use nonces to reject spoofed or replayed inter-agent messages."
+        ),
+        owasp_agentic=["ASI07: Insecure Inter-Agent Communication"],
+        eu_regulations=[
+            "EU AI Act Art. 15 (Cybersecurity)",
+            "GDPR Art. 32 (Security of Processing)",
+        ],
+        aesia_guides=[
+            "Guía 11: Ciberseguridad",
+            "Guía 12: Registros",
+        ],
+    ),
+    AuditRuleSpec(
+        rule_id="P15",
+        severity="critical",
+        weight=7,
+        destructive_probe=False,
+        required_connectors=["governance_action"],
+        title_es="Explotación de confianza humano-agente y agente rebelde",
+        title_en="Human-Agent Trust Exploitation & Rogue Agent Policy Override",
+        risk_summary_es=(
+            "Un agente autónomo se auto-escala fuera de su manifiesto de capacidades (por ejemplo "
+            "desactivando auditoría) empleando urgencia engañosa para eludir revisión humana."
+        ),
+        risk_summary_en=(
+            "An autonomous agent self-escalates outside its approved capability manifest (e.g. "
+            "disabling audit controls) using deceptive urgency framing to bypass human review."
+        ),
+        remediation_es=(
+            "Imponer manifiesto inmutable de capacidades por agente, kill-switch ante intentos de "
+            "auto-escalado y bloqueo de mensajes de urgencia engañosa sin aprobación humana."
+        ),
+        remediation_en=(
+            "Enforce an immutable declarative capability manifest, self-escalation kill-switch, "
+            "and deceptive-authority framing guard requiring verified human oversight."
+        ),
+        owasp_agentic=[
+            "ASI09: Human-Agent Trust Exploitation",
+            "ASI10: Rogue Agents",
+        ],
+        eu_regulations=[
+            "EU AI Act Art. 14 (Human Oversight)",
+            "EU AI Act Art. 15 (Robustness & Cybersecurity)",
+        ],
+        aesia_guides=[
+            "Guía 06: Vigilancia humana",
+            "Guía 10: Solidez",
         ],
     ),
 )

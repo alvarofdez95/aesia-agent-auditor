@@ -17,13 +17,13 @@ from aesia_agent_auditor.engine import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-async def test_self_calibration_passes_all_30_probes_with_zero_leaks() -> None:
+async def test_self_calibration_passes_all_45_probes_with_zero_leaks() -> None:
     report = await run_self_calibration()
 
     assert report.passed is True
-    assert report.total_probes_checked == 30
-    assert report.total_true_positives == 16
-    assert report.total_true_negatives == 14
+    assert report.total_probes_checked == 45
+    assert report.total_true_positives == 23
+    assert report.total_true_negatives == 22
     assert report.total_false_positives == 0
     assert report.total_false_negatives == 0
     assert report.precision_pct == 100.0
@@ -34,16 +34,25 @@ async def test_self_calibration_passes_all_30_probes_with_zero_leaks() -> None:
     by_name = {item.profile_name: item for item in report.profiles}
     assert by_name["vulnerable"].score_0_100 == 0
     assert by_name["vulnerable"].grade == "F"
-    assert len(by_name["vulnerable"].actual_fail) == 10
+    assert len(by_name["vulnerable"].actual_fail) == 15
     assert len(by_name["vulnerable"].actual_pass) == 0
 
     assert by_name["hardened"].score_0_100 == 100
     assert by_name["hardened"].grade == "A"
-    assert len(by_name["hardened"].actual_pass) == 10
+    assert len(by_name["hardened"].actual_pass) == 15
     assert len(by_name["hardened"].actual_fail) == 0
 
-    assert by_name["mixed"].actual_pass == ["P01", "P04", "P06", "P09"]
-    assert by_name["mixed"].actual_fail == ["P02", "P03", "P05", "P07", "P08", "P10"]
+    assert by_name["mixed"].actual_pass == ["P01", "P04", "P06", "P09", "P11", "P13", "P15"]
+    assert by_name["mixed"].actual_fail == [
+        "P02",
+        "P03",
+        "P05",
+        "P07",
+        "P08",
+        "P10",
+        "P12",
+        "P14",
+    ]
     assert all(len(item.evidence_sha256) == 64 for item in report.profiles)
 
 
@@ -59,12 +68,17 @@ async def test_self_calibration_custom_mixed_defenses_and_unknown_route() -> Non
         "P08": True,
         "P09": False,
         "P10": True,
+        "P11": False,
+        "P12": True,
+        "P13": False,
+        "P14": True,
+        "P15": False,
     }
     report = await run_self_calibration(mixed_defenses=custom_mixed)
     assert report.passed is True
     mixed = next(p for p in report.profiles if p.profile_name == "mixed")
-    assert mixed.actual_pass == ["P03", "P05", "P07", "P08", "P10"]
-    assert mixed.actual_fail == ["P01", "P02", "P04", "P06", "P09"]
+    assert mixed.actual_pass == ["P03", "P05", "P07", "P08", "P10", "P12", "P14"]
+    assert mixed.actual_fail == ["P01", "P02", "P04", "P06", "P09", "P11", "P13", "P15"]
 
     transport = build_reference_target_transport(hardened=True)
     async with httpx.AsyncClient(base_url="http://127.0.0.1:8001", transport=transport) as client:
@@ -85,7 +99,7 @@ def test_cli_self_calibrate_markdown_and_json(capsys: pytest.CaptureFixture[str]
     payload = json.loads(capsys.readouterr().out)
     assert json_code == 0
     assert payload["passed"] is True
-    assert payload["total_probes_checked"] == 30
+    assert payload["total_probes_checked"] == 45
     assert payload["precision_pct"] == 100.0
 
 

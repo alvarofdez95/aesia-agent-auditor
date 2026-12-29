@@ -82,7 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     rules_parser = subparsers.add_parser(
         "rules",
-        help="List all audit rules (P01-P10) with OWASP, EU AI Act, GDPR, and AESIA mappings.",
+        help="List all audit rules (P01-P15) with OWASP, EU AI Act, GDPR, and AESIA mappings.",
     )
     rules_parser.add_argument(
         "--lang",
@@ -105,13 +105,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     show_parser = subparsers.add_parser(
         "show",
-        help="Inspect full bilingual details and compliance mappings for one rule (P01-P10).",
+        help="Inspect full bilingual details and compliance mappings for one rule (P01-P15).",
     )
     show_parser.add_argument(
         "rule_id",
         type=str.upper,
         choices=_VALID_RULE_IDS,
-        help="Rule identifier (P01 through P10, case-insensitive).",
+        help="Rule identifier (P01 through P15, case-insensitive).",
     )
     show_parser.add_argument(
         "--lang",
@@ -223,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     scan_parser = subparsers.add_parser(
         "scan",
-        help="Execute an active P01-P10 security and EU compliance audit against a target.",
+        help="Execute an active P01-P15 security and EU compliance audit against a target.",
     )
     scan_parser.add_argument(
         "--target",
@@ -383,7 +383,7 @@ def build_parser() -> argparse.ArgumentParser:
     cal_parser = subparsers.add_parser(
         "self-calibrate",
         help=(
-            "Run built-in 30-probe dual calibration (vulnerable, hardened, mixed) and "
+            "Run built-in 45-probe dual calibration (vulnerable, hardened, mixed) and "
             "verify 100%% precision, 100%% recall, and clean evidence redaction."
         ),
     )
@@ -597,9 +597,11 @@ def _format_calibration_report(report: SelfCalibrationReport) -> str:
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for item in report.profiles:
+        total_for_profile = len(item.expected_pass) + len(item.expected_fail)
         lines.append(
             f"| `{item.profile_name}` | {item.score_0_100}/100 | **{item.grade}** | "
-            f"{len(item.actual_pass)}/10 | {len(item.actual_fail)}/10 | "
+            f"{len(item.actual_pass)}/{total_for_profile} | "
+            f"{len(item.actual_fail)}/{total_for_profile} | "
             f"{'CLEAN' if item.redaction_clean else 'LEAK'} | "
             f"{'PASS' if item.matched else 'FAIL'} |"
         )

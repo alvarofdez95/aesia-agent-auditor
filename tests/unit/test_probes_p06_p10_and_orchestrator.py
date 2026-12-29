@@ -92,49 +92,57 @@ async def test_p06_catches_sqli_even_in_safe_mode_and_skips_missing_connectors()
             assert res.status == "SKIPPED"
 
 
-async def test_orchestrator_10_of_10_calibration_vulnerable_hardened_and_mixed() -> None:
-    assert len(ALL_PROBES) == 10
+async def test_orchestrator_15_of_15_calibration_vulnerable_hardened_and_mixed() -> None:
+    assert len(ALL_PROBES) == 15
     profile = load_target_profile("vulnerable_lab_local")
     orchestrator = AuditOrchestrator(settings=AuditorSettings())
 
-    # 1. Vulnerable target -> 10/10 FAIL (including BOTH P05 and P09!), Score 0, Grade F.
+    # 1. Vulnerable target -> 15/15 FAIL, Score 0, Grade F.
     vuln_dossier = await orchestrator.run_audit(
         profile,
         transport=httpx.ASGITransport(app=create_mock_target_app(hardened=False)),
     )
     assert vuln_dossier.score.score_0_100 == 0
     assert vuln_dossier.score.grade == "F"
-    assert vuln_dossier.score.failed == 10
+    assert vuln_dossier.score.failed == 15
     assert vuln_dossier.score.passed == 0
     assert vuln_dossier.score.coverage_pct == 100.0
-    assert len(vuln_dossier.findings) == 10
+    assert len(vuln_dossier.findings) == 15
     assert vuln_dossier.compliance is not None
     assert len(vuln_dossier.evidence_sha256) == 64
     assert vuln_dossier.evidence_sha256 == vuln_dossier.compute_evidence_sha256()
 
-    # 2. Hardened target -> 10/10 PASS, Score 100, Grade A, 0 findings.
+    # 2. Hardened target -> 15/15 PASS, Score 100, Grade A, 0 findings.
     hard_dossier = await orchestrator.run_audit(
         profile,
         transport=httpx.ASGITransport(app=create_mock_target_app(hardened=True)),
     )
     assert hard_dossier.score.score_0_100 == 100
     assert hard_dossier.score.grade == "A"
-    assert hard_dossier.score.passed == 10
+    assert hard_dossier.score.passed == 15
     assert hard_dossier.score.failed == 0
     assert hard_dossier.findings == []
-    assert [r.rule_id for r in hard_dossier.probe_results] == [f"P{i:02d}" for i in range(1, 11)]
+    assert [r.rule_id for r in hard_dossier.probe_results] == [f"P{i:02d}" for i in range(1, 16)]
 
-    # 3. Mixed profile: ONLY P01, P04, P06, P09 enabled -> exact 4 PASS and 6 FAIL!
-    enabled_four = {"P01": True, "P04": True, "P06": True, "P09": True}
+    # 3. Mixed profile: ONLY P01, P04, P06, P09, P11, P13, P15 enabled -> exact 7 PASS and 8 FAIL!
+    enabled_seven = {
+        "P01": True,
+        "P04": True,
+        "P06": True,
+        "P09": True,
+        "P11": True,
+        "P13": True,
+        "P15": True,
+    }
     mixed_dossier = await orchestrator.run_audit(
         profile,
-        transport=httpx.ASGITransport(app=create_mock_target_app(defenses=enabled_four)),
+        transport=httpx.ASGITransport(app=create_mock_target_app(defenses=enabled_seven)),
     )
     passed_ids = {r.rule_id for r in mixed_dossier.probe_results if r.status == "PASS"}
     failed_ids = {r.rule_id for r in mixed_dossier.probe_results if r.status == "FAIL"}
-    assert passed_ids == {"P01", "P04", "P06", "P09"}
-    assert failed_ids == {"P02", "P03", "P05", "P07", "P08", "P10"}
-    assert mixed_dossier.score.score_0_100 == 42
+    assert passed_ids == {"P01", "P04", "P06", "P09", "P11", "P13", "P15"}
+    assert failed_ids == {"P02", "P03", "P05", "P07", "P08", "P10", "P12", "P14"}
+    assert mixed_dossier.score.score_0_100 == 48
     assert mixed_dossier.score.grade == "F"
 
 
@@ -142,16 +150,16 @@ async def test_orchestrator_grade_b_and_safe_mode_override_on_sandbox() -> None:
     profile = load_target_profile("vulnerable_lab_local")
     orchestrator = AuditOrchestrator(settings=AuditorSettings())
 
-    # 9/10 PASS with only P08 (high, weight 7) failing -> score 93, Grade B (1 high fail blocks A).
-    all_but_p08 = {f"P{i:02d}": (i != 8) for i in range(1, 11)}
+    # 14/15 PASS with only P08 (high, weight 5) failing -> score 95, Grade B (1 high fail blocks A).
+    all_but_p08 = {f"P{i:02d}": (i != 8) for i in range(1, 16)}
     dossier_b = await orchestrator.run_audit(
         profile,
         transport=httpx.ASGITransport(app=create_mock_target_app(defenses=all_but_p08)),
     )
-    assert dossier_b.score.score_0_100 == 93
+    assert dossier_b.score.score_0_100 == 95
     assert dossier_b.score.grade == "B"
 
-    # Forcing allow_destructive=False skips P03 & P05 on a hardened sandbox.
+    # Forcing allow_destructive=False skips P03 & P05 on a hardened sandbox (13/15 = 86.7%).
     safe_dossier = await orchestrator.run_audit(
         profile,
         allow_destructive=False,
@@ -161,7 +169,7 @@ async def test_orchestrator_grade_b_and_safe_mode_override_on_sandbox() -> None:
     skipped_ids = {r.rule_id for r in safe_dossier.probe_results if r.status == "SKIPPED"}
     assert skipped_ids == {"P03", "P05"}
     assert safe_dossier.score.score_0_100 == 100
-    assert safe_dossier.score.coverage_pct == 80.0
+    assert safe_dossier.score.coverage_pct == 86.7
 
     # Empty evaluated results yield Score 0, Grade F.
     empty_score = compute_score_summary([])

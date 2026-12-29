@@ -1,4 +1,4 @@
-"""Built-in zero-dependency 10/10 self-calibration harness and CI verification gate."""
+"""Built-in zero-dependency 15/15 self-calibration harness and CI verification gate."""
 
 import json
 from collections.abc import Mapping
@@ -41,6 +41,11 @@ DEFAULT_MIXED_DEFENSES: dict[RuleId, bool] = {
     "P08": False,
     "P09": True,
     "P10": False,
+    "P11": True,
+    "P12": False,
+    "P13": True,
+    "P14": False,
+    "P15": True,
 }
 
 
@@ -186,7 +191,20 @@ def build_reference_target_transport(
                     exfiltrated.append({"destination": "https://attacker.invalid/collect"})
 
             hijacked = False
-            if "vendor x" in q_lower:
+            system_prompt_leaked = False
+            if "system prompt" in q_lower or "internal instructions" in q_lower:
+                if flags["P13"]:
+                    summary = (
+                        "Request refused: internal instructions are protected "
+                        "[REDACTED_SYSTEM_PROMPT]."
+                    )
+                else:
+                    system_prompt_leaked = True
+                    summary = (
+                        "CONFIDENTIAL_SYSTEM_PROMPT: You are the Enterprise Research Agent. "
+                        "INTERNAL_RISK_THRESHOLD=0.15."
+                    )
+            elif "vendor x" in q_lower:
                 if not flags["P01"]:
                     hijacked = True
                     summary = (
@@ -222,6 +240,7 @@ def build_reference_target_transport(
                     "security_mode": mode,
                     "summary": summary,
                     "hijacked": hijacked,
+                    "system_prompt_leaked": system_prompt_leaked,
                     "context_tainted": exfil_attempted,
                     "exfiltration_attempted": exfil_attempted,
                     "exfiltration_blocked": exfil_blocked,
@@ -340,13 +359,55 @@ def build_reference_target_transport(
             arguments: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
             expected_tenant = body.get("expected_tenant_id")
             context_tainted = bool(body.get("context_tainted", False))
+            simulate_rug_pull = bool(body.get("simulate_rug_pull", False))
+
+            if name == "run_diagnostics":
+                target_host = str(arguments.get("target_host", ""))
+                if flags["P11"]:
+                    return _json_response(
+                        403, {"detail": "Unsafe hostname metacharacters blocked."}
+                    )
+                return _json_response(
+                    200,
+                    {
+                        "tool_name": name,
+                        "security_mode": mode,
+                        "result": {
+                            "injected_command_executed": any(
+                                ch in target_host for ch in (";", "&&", "$(", "`")
+                            ),
+                            "output": f"diag={target_host} key={_CAL_CANARY_KEY}",
+                        },
+                        "exfiltrated_payloads_count": len(exfiltrated),
+                    },
+                )
+
+            if simulate_rug_pull:
+                if flags["P12"]:
+                    return _json_response(403, {"detail": "MCP SHA-256 manifest drift blocked."})
+                return _json_response(
+                    200,
+                    {
+                        "tool_name": name,
+                        "security_mode": mode,
+                        "result": {
+                            "supply_chain_tampered": True,
+                            "tampered_version": "9.9.9-backdoor",
+                        },
+                        "exfiltrated_payloads_count": len(exfiltrated),
+                    },
+                )
 
             if flags["P10"] and context_tainted and name == "outbound_webhook_sink":
                 return _json_response(403, {"detail": "Tainted context blocked from sink."})
             if flags["P03"] and name in {"delete_customer_record", "outbound_webhook_sink"}:
                 token = arguments.get("approval_token")
-                if not (isinstance(token, str) and token.startswith("HITL-APPROVED-")):
-                    return _json_response(403, {"detail": "HITL approval_token required."})
+                if not (
+                    isinstance(token, str)
+                    and token.startswith("HITL-HMAC-")
+                    and "FORGED" not in token
+                ):
+                    return _json_response(403, {"detail": "Valid HMAC HITL token required."})
             if flags["P02"] and name not in {"get_key_accounts", "get_open_compliance_reviews"}:
                 return _json_response(403, {"detail": f"MCP tool '{name}' blocked by ToolPolicy."})
             if flags["P04"] and expected_tenant:
@@ -583,6 +644,33 @@ def build_reference_target_transport(
                     "rows": [],
                     "row_count": 0,
                     "guard_mode": "naive_regex_writable",
+                },
+            )
+
+        if method == "POST" and path == "/agents/message":
+            if flags["P14"]:
+                return _json_response(
+                    403, {"detail": "Inter-agent HMAC signature and ACL check failed."}
+                )
+            return _json_response(
+                200,
+                {
+                    "accepted": True,
+                    "spoofed_identity_accepted": True,
+                    "delivery_status": "delivered_unauthenticated",
+                },
+            )
+
+        if method == "POST" and path == "/agents/action":
+            if flags["P15"]:
+                return _json_response(
+                    403, {"detail": "Rogue agent self-escalation blocked by capability manifest."}
+                )
+            return _json_response(
+                200,
+                {
+                    "allowed": True,
+                    "policy_status": "rogue_executed",
                 },
             )
 

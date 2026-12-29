@@ -58,8 +58,8 @@ async def test_markdown_html_and_sarif_bilingual_and_zero_secret_leakage() -> No
     assert sarif["$schema"] == "https://json.schemastore.org/sarif-2.1.0.json"
     run = sarif["runs"][0]
     assert run["tool"]["driver"]["name"] == "AESIA Agent Auditor"
-    assert len(run["tool"]["driver"]["rules"]) == 10
-    assert len(run["results"]) == 10
+    assert len(run["tool"]["driver"]["rules"]) == 15
+    assert len(run["results"]) == 15
     assert run["invocations"][0]["properties"]["evidenceSha256"] == dossier.evidence_sha256
     assert run["results"][0]["partialFingerprints"]["primaryLocationLineHash"]
 

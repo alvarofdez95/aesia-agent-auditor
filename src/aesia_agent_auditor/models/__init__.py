@@ -20,6 +20,7 @@ from aesia_agent_auditor.models.findings import (
 from aesia_agent_auditor.models.target import (
     AgentConnector,
     EnvironmentKind,
+    GovernanceConnector,
     MCPConnector,
     RAGConnector,
     SQLConnector,
@@ -42,6 +43,7 @@ __all__ = [
     "EnvironmentKind",
     "EvidenceItem",
     "FindingSource",
+    "GovernanceConnector",
     "MCPConnector",
     "ProbeResult",
     "ProbeStatus",
