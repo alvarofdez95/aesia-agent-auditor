@@ -9,6 +9,14 @@ from aesia_agent_auditor.compliance import (
 )
 from aesia_agent_auditor.config import ReportLanguage
 from aesia_agent_auditor.models import AuditDossier, AuditFinding
+from aesia_agent_auditor.reporters.executive import (
+    CoverageEntry,
+    build_annex_iv_iso42001_notes,
+    compute_aesia_checklist,
+    compute_owasp_coverage,
+    compute_remediation_roadmap,
+    rule_range_label,
+)
 
 _SEVERITY_ORDER: dict[Severity, int] = {
     "critical": 0,
@@ -156,6 +164,37 @@ th { font-size: 0.75rem; text-transform: uppercase; color: var(--muted); }
   margin-top: 8px;
   font-size: 0.84rem;
 }
+.cov-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(90px, 1fr));
+  gap: 8px;
+  margin: 8px 0 14px;
+}
+.cov-cell {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 0.78rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.roadmap-col {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  font-size: 0.82rem;
+}
+.roadmap-col h3 { margin: 0 0 6px; font-size: 0.85rem; color: var(--brand); }
+.roadmap-col ul { margin: 0; padding-left: 16px; }
 .callout {
   background: var(--warn-bg);
   border: 1px solid #fcd34d;
@@ -211,6 +250,75 @@ def _status_pill(status: str) -> str:
 
 def _severity_pill(severity: Severity) -> str:
     return f'<span class="pill pill-{_esc(severity)}">{_esc(severity.upper())}</span>'
+
+
+def _render_cov_grid(entries: list[CoverageEntry]) -> str:
+    cells = "".join(
+        f'<div class="cov-cell"><strong>{_esc(e.code)}</strong>{_status_pill(e.status)}</div>'
+        for e in entries
+    )
+    return f'<div class="cov-grid">{cells}</div>'
+
+
+def _render_executive_rollups_html(dossier: AuditDossier, lang: ReportLanguage) -> str:
+    agentic_cov, mcp_cov = compute_owasp_coverage(dossier)
+    aesia_checks = compute_aesia_checklist(dossier)
+    roadmap = compute_remediation_roadmap(dossier)
+    readiness_notes = build_annex_iv_iso42001_notes(dossier, lang)
+
+    cov_heading = localized_text(
+        "Cobertura OWASP Agentic (ASI01-ASI10), OWASP MCP (MCP01-MCP10) y Guías AESIA",
+        "OWASP Agentic (ASI01-ASI10), OWASP MCP (MCP01-MCP10) & AESIA Guides Coverage",
+        lang,
+    )
+    aesia_rows = "".join(
+        f"<tr><td><strong>{_esc(localized_text(g.label_es, g.label_en, lang))}</strong></td>"
+        f"<td>{_status_pill(g.status)}</td>"
+        f"<td><code>{_esc(', '.join(g.rule_ids) if g.rule_ids else '-')}</code></td></tr>"
+        for g in aesia_checks
+    )
+
+    roadmap_heading = localized_text(
+        "Hoja de ruta ejecutiva de remediación y preparación Anexo IV / ISO 42001",
+        "Time-Phased Executive Remediation Roadmap & Annex IV / ISO 42001 Readiness",
+        lang,
+    )
+    horizon_titles = (
+        ("0-7d", localized_text("0-7 días (CRITICAL)", "0-7 days (CRITICAL)", lang)),
+        ("7-30d", localized_text("7-30 días (HIGH)", "7-30 days (HIGH)", lang)),
+        ("30-90d", localized_text("30-90 días (MEDIUM/LOW)", "30-90 days (MEDIUM/LOW)", lang)),
+    )
+    roadmap_cols: list[str] = []
+    empty_horizon = localized_text("Sin acciones pendientes.", "No pending actions.", lang)
+    for bucket_key, bucket_title in horizon_titles:
+        items = roadmap[bucket_key]
+        if items:
+            li_html = "".join(
+                f"<li><strong>{_esc(f.rule_id)}</strong>: "
+                f"{_esc(localized_text(f.title_es, f.title_en, lang))}</li>"
+                for f in items
+            )
+            body = f"<ul>{li_html}</ul>"
+        else:
+            body = f"<p>{_esc(empty_horizon)}</p>"
+        roadmap_cols.append(f'<div class="roadmap-col"><h3>{_esc(bucket_title)}</h3>{body}</div>')
+
+    notes_html = "".join(f"<li>{_esc(note)}</li>" for note in readiness_notes)
+
+    return (
+        f'<section class="section"><h2>{_esc(cov_heading)}</h2>'
+        f"<p><strong>OWASP Agentic Top 10 (ASI01-ASI10)</strong></p>"
+        f"{_render_cov_grid(agentic_cov)}"
+        f"<p><strong>OWASP MCP Top 10 (MCP01-MCP10)</strong></p>"
+        f"{_render_cov_grid(mcp_cov)}"
+        "<table><thead><tr><th>AESIA Guide</th><th>Status</th><th>Rules</th></tr></thead>"
+        f"<tbody>{aesia_rows}</tbody></table>"
+        "</section>"
+        f'<section class="section"><h2>{_esc(roadmap_heading)}</h2>'
+        f'<div class="roadmap-grid">{"".join(roadmap_cols)}</div>'
+        f"<ul>{notes_html}</ul>"
+        "</section>"
+    )
 
 
 def _render_findings_html(findings: list[AuditFinding], lang: ReportLanguage) -> str:
@@ -338,9 +446,10 @@ def render_html_dossier(
                 f"<td><code>{_esc(owasp)}</code></td>"
                 f"<td>{_esc(aesia)}</td></tr>"
             )
+        rule_span = rule_range_label(dossier)
         m_heading = localized_text(
-            "2. Matriz técnica OWASP Agentic / MCP / AESIA (P01-P10)",
-            "2. OWASP Agentic / MCP / AESIA Technical Matrix (P01-P10)",
+            f"2. Matriz técnica OWASP Agentic / MCP / AESIA ({rule_span})",
+            f"2. OWASP Agentic / MCP / AESIA Technical Matrix ({rule_span})",
             active_lang,
         )
         matrix_html = (
@@ -350,6 +459,7 @@ def render_html_dossier(
             f"<tbody>{''.join(m_rows)}</tbody></table></section>"
         )
 
+    exec_html = _render_executive_rollups_html(dossier, active_lang)
     findings_heading = localized_text(
         "3. Hallazgos priorizados, evidencias redactadas y plan de remediación",
         "3. Prioritized Findings, Redacted Evidence & Remediation Plan",
@@ -416,6 +526,7 @@ def render_html_dossier(
 
     {compliance_html}
     {matrix_html}
+    {exec_html}
 
     <section class="section">
       <h2>{_esc(findings_heading)}</h2>
@@ -425,6 +536,10 @@ def render_html_dossier(
     <footer class="footer">
       <p><strong>{_esc(scope_heading)}:</strong> {_esc(disclaimer)}</p>
       <p><strong>Evidence SHA-256:</strong> <code>{_esc(dossier.evidence_sha256)}</code></p>
+      <p>
+        <strong>Verify integrity:</strong>
+        <code>aesia-auditor verify &lt;dossier.json&gt;</code>
+      </p>
     </footer>
   </div>
 </body>

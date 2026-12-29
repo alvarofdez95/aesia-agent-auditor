@@ -41,6 +41,9 @@ from aesia_agent_auditor.integrations import (
 from aesia_agent_auditor.models import (
     AuditDossier,
     ComplianceAssessment,
+    EnvironmentKind,
+    TargetTemplateKind,
+    generate_target_profile_yaml,
     list_bundled_presets,
     load_and_verify_dossier,
     load_target_profile,
@@ -471,6 +474,51 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         dest="json_output",
         help="Write DossierDiffReport JSON to a file path (or '-' for stdout).",
+    )
+
+    init_parser = subparsers.add_parser(
+        "init-target",
+        help="Generate a validated, commented TargetProfile YAML file for a new AI agent.",
+    )
+    init_parser.add_argument(
+        "--name",
+        required=True,
+        help="Short identifier for the target system (e.g. acme-support-agent).",
+    )
+    init_parser.add_argument(
+        "--url",
+        required=True,
+        help="Base HTTP(S) URL of the target agent (e.g. https://staging.acme.internal).",
+    )
+    init_parser.add_argument(
+        "--template",
+        choices=("blackbox", "full", "mcp-only", "rag-agent"),
+        default="blackbox",
+        help="Connector preset template (default: blackbox).",
+    )
+    init_parser.add_argument(
+        "--env",
+        choices=("production", "staging", "sandbox"),
+        default="staging",
+        dest="environment",
+        help="Target deployment environment (default: staging).",
+    )
+    init_parser.add_argument(
+        "--sector",
+        default="general_b2b",
+        help="Sector identifier for compliance classification (default: general_b2b).",
+    )
+    init_parser.add_argument(
+        "--auth-env",
+        default=None,
+        dest="auth_env",
+        help="Optional environment variable name holding a Bearer token (e.g. AGENT_API_TOKEN).",
+    )
+    init_parser.add_argument(
+        "-o",
+        "--output",
+        default=None,
+        help="Destination YAML file path (defaults to stdout).",
     )
 
     return parser
@@ -1081,6 +1129,31 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.fail_on_regression and diff_report.has_regressions:
             return 1
+        return 0
+
+    if args.command == "init-target":
+        try:
+            yaml_out, generated_profile = generate_target_profile_yaml(
+                name=args.name,
+                base_url=args.url,
+                template=cast(TargetTemplateKind, args.template),
+                environment=cast(EnvironmentKind, args.environment),
+                sector=args.sector,
+                auth_env=args.auth_env,
+            )
+        except (ValueError, ValidationError) as exc:
+            print(f"init-target error:\n{exc}")
+            return 2
+
+        if args.output:
+            out_path = _write_text_file(args.output, yaml_out)
+            connectors = ", ".join(generated_profile.available_connectors()) or "none"
+            print(
+                f"Generated valid TargetProfile '{generated_profile.name}' at {out_path} "
+                f"(template={args.template}, connectors={connectors})"
+            )
+        else:
+            print(yaml_out)
         return 0
 
     parser.print_help()
