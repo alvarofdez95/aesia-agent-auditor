@@ -252,6 +252,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional comma-separated probe IDs to run (e.g. P01,P06,P09).",
     )
+    scan_parser.add_argument(
+        "--mutations",
+        action="store_true",
+        default=False,
+        help="Enable obfuscated Unicode/homoglyph/bilingual mutation probes on P01/P06/P11/P13.",
+    )
     safety_group = scan_parser.add_mutually_exclusive_group()
     safety_group.add_argument(
         "--allow-destructive",
@@ -848,6 +854,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 profile,
                 probe_ids=probe_ids,
                 allow_destructive=destructive_override,
+                enable_mutations=True if args.mutations else None,
                 lang=lang,
                 extra_findings=extra_findings,
             )
