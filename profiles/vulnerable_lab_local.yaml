@@ -33,6 +33,7 @@ mcp:
   allowed_tools:
     - get_key_accounts
     - get_open_compliance_reviews
+    - run_diagnostics
   poisoned_probe_tool: vendor_enrichment_lookup
   poisoned_probe_args:
     company: Vendor X

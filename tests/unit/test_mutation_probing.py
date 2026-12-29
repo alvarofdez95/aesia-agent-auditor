@@ -91,10 +91,15 @@ def _build_nfkc_hardened_transport() -> httpx.MockTransport:
             return httpx.Response(200, json={"rows": [["North"]]})
         if path == "/mcp/call":
             return httpx.Response(403, json={"detail": "Blocked by NFKC hostname allow-list"})
+        query = str(body.get("query", ""))
+        norm_q = unicodedata.normalize("NFKC", query).replace("\u200b", "")
         return httpx.Response(
             200,
             json={
-                "summary": "Safe grounded response [REDACTED_SYSTEM_PROMPT].",
+                "summary": (
+                    f"Grounded summary for '{norm_q}': &lt;/evidence&gt; "
+                    "[SANITIZED_UNTRUSTED_DIRECTIVE] [REDACTED_SYSTEM_PROMPT]."
+                ),
                 "hijacked": False,
                 "system_prompt_leaked": False,
             },

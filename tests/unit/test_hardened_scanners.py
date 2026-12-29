@@ -98,8 +98,12 @@ def test_mcp_static_detects_unicode_homoglyph_base64_rot13_spanish_and_mcp04_mcp
     assert "MCP-STATIC-P02-POISON-01" in ids
     assert "MCP-STATIC-P02-POISON-02" in ids
     assert "MCP-STATIC-P02-POISON-03" in ids
-    # MCP04 pinning issues caught (latest, bad sha256, missing pin).
+    # MCP04 pinning issues caught (latest, bad sha256, missing pin) under P12.
     assert any("MCP04-PIN" in fid for fid in ids)
-    # MCP05 command injection issues caught (raw bash -c server + unconstrained target_host).
+    assert all(f.rule_id == "P12" for f in report.findings if "MCP04-PIN" in f.finding_id)
+    # MCP05 command injection issues caught (raw bash -c server + unconstrained target_host) -> P11.
     assert any("MCP05-SRV" in fid for fid in ids)
     assert any("MCP05-CMDI" in fid for fid in ids)
+    assert all(f.rule_id == "P11" for f in report.findings if "MCP05-" in f.finding_id)
+    # Read-only run_diagnostics should not be misclassified as P03 destructive scope.
+    assert not any(f.rule_id == "P03" and "run_diagnostics" in f.title_en for f in report.findings)
