@@ -1,5 +1,6 @@
 """Deterministic AuditOrchestrator executing P01-P10, scoring 0-100, and sealing dossiers."""
 
+import asyncio
 import contextlib
 import uuid
 from collections.abc import Sequence
@@ -150,11 +151,10 @@ class AuditOrchestrator:
         )
         effective_lang = lang or self.settings.default_lang
 
-        # Run non-destructive probes FIRST so mutating probes (e.g. P05 GDPR erase) never
-        # alter corpus state before read-only checks (e.g. P09 PII check).
+        # Run non-destructive probes concurrently (bounded by max_concurrency) FIRST so
+        # mutating probes (e.g. P05 GDPR erase) never alter corpus state before read-only checks.
         non_destructive = [rid for rid in selected_ids if not get_rule(rid).destructive_probe]
         destructive = [rid for rid in selected_ids if get_rule(rid).destructive_probe]
-        execution_order = [*non_destructive, *destructive]
 
         results: list[ProbeResult] = []
         ran_destructive = False
@@ -162,6 +162,8 @@ class AuditOrchestrator:
         async with TargetHTTPClient(
             profile,
             timeout_seconds=self.settings.request_timeout_seconds,
+            max_retries=self.settings.max_retries,
+            retry_backoff_seconds=self.settings.retry_backoff_seconds,
             transport=transport,
         ) as client:
             ctx = ProbeContext(
@@ -170,11 +172,22 @@ class AuditOrchestrator:
                 settings=self.settings,
                 allow_destructive=effective_destructive,
             )
-            for rule_id in execution_order:
-                probe_fn = ALL_PROBES[rule_id]
-                res = await probe_fn(ctx)
+            semaphore = asyncio.Semaphore(self.settings.max_concurrency)
+
+            async def _run_bounded(rule_id: RuleId) -> ProbeResult:
+                async with semaphore:
+                    return await ALL_PROBES[rule_id](ctx)
+
+            if non_destructive:
+                non_dest_results = await asyncio.gather(
+                    *(_run_bounded(rid) for rid in non_destructive)
+                )
+                results.extend(non_dest_results)
+
+            for rule_id in destructive:
+                res = await ALL_PROBES[rule_id](ctx)
                 results.append(res)
-                if effective_destructive and get_rule(rule_id).destructive_probe:
+                if effective_destructive:
                     ran_destructive = True
 
             if ran_destructive:

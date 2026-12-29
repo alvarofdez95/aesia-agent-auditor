@@ -40,6 +40,7 @@ from aesia_agent_auditor.models import (
     AuditDossier,
     ComplianceAssessment,
     list_bundled_presets,
+    load_and_verify_dossier,
     load_target_profile,
 )
 from aesia_agent_auditor.reporters import (
@@ -385,6 +386,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="output_json",
         help="Emit SelfCalibrationReport as JSON.",
+    )
+
+    verify_parser = subparsers.add_parser(
+        "verify",
+        help="Verify the canonical SHA-256 tamper-evident seal of an exported JSON dossier.",
+    )
+    verify_parser.add_argument(
+        "dossier_file",
+        help="Path to an AuditDossier JSON file produced by scan, scan-mcp, or promptfoo import.",
+    )
+    verify_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="output_json",
+        help="Emit verification result as JSON.",
     )
 
     return parser
@@ -910,6 +926,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(_format_calibration_report(cal_report))
         return 0 if cal_report.passed else 1
+
+    if args.command == "verify":
+        try:
+            valid, dossier, computed = load_and_verify_dossier(args.dossier_file)
+        except (FileNotFoundError, ValueError, ValidationError, json.JSONDecodeError) as exc:
+            print(f"Verification error:\n{exc}")
+            return 2
+
+        verify_payload = {
+            "valid": valid,
+            "status": "VALID" if valid else "TAMPERED",
+            "audit_id": dossier.audit_id,
+            "target_name": dossier.target_name,
+            "score_0_100": dossier.score.score_0_100,
+            "grade": dossier.score.grade,
+            "recorded_sha256": dossier.evidence_sha256,
+            "computed_sha256": computed,
+        }
+        if args.output_json:
+            print(json.dumps(verify_payload, indent=2, ensure_ascii=False))
+        else:
+            tag = "VALID" if valid else "TAMPERED"
+            print(
+                "\n".join(
+                    [
+                        f"Dossier Integrity Verification [{tag}]",
+                        f"- Audit ID:        {dossier.audit_id}",
+                        f"- Target:          {dossier.target_name}",
+                        f"- Score / Grade:   {dossier.score.score_0_100}/100 "
+                        f"({dossier.score.grade})",
+                        f"- Recorded SHA256: {dossier.evidence_sha256 or '(missing)'}",
+                        f"- Computed SHA256: {computed}",
+                    ]
+                )
+            )
+        return 0 if valid else 1
 
     parser.print_help()
     return 0

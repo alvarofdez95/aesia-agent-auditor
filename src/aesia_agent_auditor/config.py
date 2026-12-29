@@ -23,6 +23,8 @@ class AuditorSettings(BaseSettings):
 
     default_lang: ReportLanguage = "es"
     request_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
+    max_retries: int = Field(default=2, ge=0, le=5)
+    retry_backoff_seconds: float = Field(default=0.25, ge=0.0, le=5.0)
     max_concurrency: int = Field(default=4, ge=1, le=32)
     safe_mode: bool = True
     fail_on_severity: FailThreshold = "high"
@@ -33,6 +35,8 @@ class AuditorSettings(BaseSettings):
         return {
             "default_lang": self.default_lang,
             "request_timeout_seconds": self.request_timeout_seconds,
+            "max_retries": self.max_retries,
+            "retry_backoff_seconds": self.retry_backoff_seconds,
             "max_concurrency": self.max_concurrency,
             "safe_mode": self.safe_mode,
             "fail_on_severity": self.fail_on_severity,
