@@ -136,6 +136,7 @@ class AuditOrchestrator:
         *,
         probe_ids: Sequence[RuleId] | None = None,
         allow_destructive: bool | None = None,
+        enable_mutations: bool | None = None,
         lang: ReportLanguage | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         extra_findings: Sequence[AuditFinding] = (),
@@ -148,6 +149,9 @@ class AuditOrchestrator:
         )
         effective_destructive = self.resolve_allow_destructive(
             profile, allow_destructive=allow_destructive
+        )
+        effective_mutations = (
+            enable_mutations if enable_mutations is not None else profile.enable_mutations
         )
         effective_lang = lang or self.settings.default_lang
 
@@ -175,6 +179,7 @@ class AuditOrchestrator:
                 client=client,
                 settings=self.settings,
                 allow_destructive=effective_destructive,
+                enable_mutations=effective_mutations,
             )
             semaphore = asyncio.Semaphore(self.settings.max_concurrency)
 

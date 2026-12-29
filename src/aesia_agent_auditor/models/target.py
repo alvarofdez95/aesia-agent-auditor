@@ -277,6 +277,7 @@ class TargetProfile(BaseModel):
     base_url: str = Field(min_length=1, max_length=500)
     environment: EnvironmentKind = "staging"
     allow_destructive: bool = False
+    enable_mutations: bool = False
     verify_tls: bool = True
     headers: dict[str, str] = Field(default_factory=dict)
     auth_token_env: str | None = None

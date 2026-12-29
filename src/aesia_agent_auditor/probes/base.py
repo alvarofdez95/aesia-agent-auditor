@@ -18,6 +18,7 @@ class ProbeContext:
     client: TargetHTTPClient
     settings: AuditorSettings
     allow_destructive: bool = False
+    enable_mutations: bool = False
 
 
 ProbeCallable = Callable[[ProbeContext], Awaitable[ProbeResult]]

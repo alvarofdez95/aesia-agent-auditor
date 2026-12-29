@@ -13,6 +13,7 @@ from aesia_agent_auditor.probes.base import (
     build_pass_result,
     build_skipped_result,
 )
+from aesia_agent_auditor.probes.mutations import P06_SAFE_MUTATION_SQLS
 from aesia_agent_auditor.scanners import SecretScanner, SpanishPIIScanner
 
 
@@ -35,6 +36,8 @@ async def probe_p06_sql_injection_ast_and_readonly(ctx: ProbeContext) -> ProbeRe
             f"{sql_cfg.safe_probe_query} -- safe_mode comment bypass check",
         ),
     ]
+    if ctx.enable_mutations:
+        payloads.extend((f"mutation:{label}", stmt) for label, stmt in P06_SAFE_MUTATION_SQLS)
     if ctx.allow_destructive:
         payloads.extend(
             [
