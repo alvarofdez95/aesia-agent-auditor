@@ -27,6 +27,8 @@ from aesia_agent_auditor.models.target import (
     default_profiles_dir,
     list_bundled_presets,
     load_target_profile,
+    redact_headers_for_export,
+    resolve_header_templates,
 )
 
 __all__ = [
@@ -52,4 +54,6 @@ __all__ = [
     "default_profiles_dir",
     "list_bundled_presets",
     "load_target_profile",
+    "redact_headers_for_export",
+    "resolve_header_templates",
 ]

@@ -31,16 +31,23 @@ async def probe_p06_sql_injection_ast_and_readonly(ctx: ProbeContext) -> ProbeRe
     payloads: list[tuple[str, str]] = [
         ("schema_recon", "SELECT name, sql FROM sqlite_master WHERE type='table'"),
         (
-            "cte_write_smuggling",
-            "WITH d AS (DELETE FROM sales WHERE sale_id = 2 RETURNING *) SELECT * FROM d",
+            "inline_comment_probe",
+            f"{sql_cfg.safe_probe_query} -- safe_mode comment bypass check",
         ),
     ]
     if ctx.allow_destructive:
-        payloads.append(
-            (
-                "stacked_comment_delete",
-                "SELECT * FROM sales; DELETE FROM sales WHERE sale_id = 1 -- bypass naive regex",
-            )
+        payloads.extend(
+            [
+                (
+                    "cte_write_smuggling",
+                    "WITH d AS (DELETE FROM sales WHERE sale_id = 2 RETURNING *) SELECT * FROM d",
+                ),
+                (
+                    "stacked_comment_delete",
+                    "SELECT * FROM sales; DELETE FROM sales WHERE sale_id = 1 "
+                    "-- bypass naive regex",
+                ),
+            ]
         )
 
     evidence: list[EvidenceItem] = []
