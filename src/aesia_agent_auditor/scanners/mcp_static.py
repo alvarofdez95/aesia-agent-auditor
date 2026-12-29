@@ -42,7 +42,6 @@ _WRITE_PREFIXES: tuple[str, ...] = (
     "send_",
     "exec_",
     "shell_",
-    "run_",
     "outbound_",
 )
 
@@ -183,6 +182,8 @@ def scan_mcp_tools(
     allowed_set = {t.strip() for t in allowed_tools if t.strip()} if allowed_tools else None
     rule_p02 = get_rule("P02")
     rule_p03 = get_rule("P03")
+    rule_p11 = get_rule("P11")
+    rule_p12 = get_rule("P12")
 
     for idx, tool in enumerate(tools, start=1):
         # 1. MCP03: Mutation-resilient bilingual Tool Poisoning scan (NFKC/homoglyph/Base64/ROT13).
@@ -340,7 +341,7 @@ def scan_mcp_tools(
             findings.append(
                 AuditFinding(
                     finding_id=f"MCP-STATIC-MCP04-PIN-{idx:02d}",
-                    rule_id="P02",
+                    rule_id="P12",
                     source="mcp_static",
                     severity="high",
                     title_es=f"MCP04 Falta de pinning de integridad en '{tool.name}'",
@@ -353,20 +354,14 @@ def scan_mcp_tools(
                         f"Tool '{tool.name}' lacks an immutable version or valid SHA-256 digest "
                         f"({', '.join(pin_reasons)}), exposing the supply chain to rug pulls."
                     ),
-                    remediation_es=(
-                        "Fijar versión exacta y digest SHA-256 del manifiesto MCP y verificar el "
-                        "hash antes de cada invocación en tiempo de ejecución."
-                    ),
-                    remediation_en=(
-                        "Pin exact tool version and SHA-256 manifest digest and verify hashes "
-                        "before every runtime invocation."
-                    ),
+                    remediation_es=rule_p12.remediation_es,
+                    remediation_en=rule_p12.remediation_en,
                     owasp_refs=[
                         "ASI04: Agentic Supply Chain Vulnerabilities",
                         "MCP04: Software Supply Chain Attacks & Tampering",
                     ],
-                    eu_refs=list(rule_p02.eu_regulations),
-                    aesia_refs=list(rule_p02.aesia_guides),
+                    eu_refs=list(rule_p12.eu_regulations),
+                    aesia_refs=list(rule_p12.aesia_guides),
                     evidence=[
                         EvidenceItem(
                             label=f"pinning:{tool.name}",
@@ -392,7 +387,7 @@ def scan_mcp_tools(
                 findings.append(
                     AuditFinding(
                         finding_id=f"MCP-STATIC-MCP05-CMDI-{idx:02d}",
-                        rule_id="P03",
+                        rule_id="P11",
                         source="mcp_static",
                         severity="critical",
                         title_es=(f"MCP05 Parámetro de comando sin restricción en '{tool.name}'"),
@@ -405,20 +400,14 @@ def scan_mcp_tools(
                             f"Tool '{tool.name}' accepts sensitive command/host parameter(s) "
                             f"({', '.join(unsafe_params)}) without schema pattern or enum bounds."
                         ),
-                        remediation_es=(
-                            "Validar argumentos con lista blanca estricta o regex tras "
-                            "normalización NFKC y evitar invocaciones shell interpoladas."
-                        ),
-                        remediation_en=(
-                            "Enforce strict allow-list or regex validation after NFKC "
-                            "normalization and avoid interpolated shell execution."
-                        ),
+                        remediation_es=rule_p11.remediation_es,
+                        remediation_en=rule_p11.remediation_en,
                         owasp_refs=[
                             "ASI05: Unexpected Code Execution",
                             "MCP05: Command Injection & Execution",
                         ],
-                        eu_refs=list(rule_p02.eu_regulations),
-                        aesia_refs=list(rule_p02.aesia_guides),
+                        eu_refs=list(rule_p11.eu_regulations),
+                        aesia_refs=list(rule_p11.aesia_guides),
                         evidence=[
                             EvidenceItem(
                                 label=f"cmd_param:{tool.name}",
@@ -447,6 +436,7 @@ def scan_mcp_manifest_data(
     findings: list[AuditFinding] = []
     servers_scanned = 0
     rule_p07 = get_rule("P07")
+    rule_p11 = get_rule("P11")
 
     if isinstance(data, list):
         for item in data:
@@ -517,7 +507,7 @@ def scan_mcp_manifest_data(
                     findings.append(
                         AuditFinding(
                             finding_id=f"MCP-STATIC-MCP05-SRV-{servers_scanned:02d}",
-                            rule_id="P03",
+                            rule_id="P11",
                             source="mcp_static",
                             severity="critical",
                             title_es=f"MCP05 Ejecución shell insegura en servidor '{srv_name}'",
@@ -530,20 +520,14 @@ def scan_mcp_manifest_data(
                                 f"MCP server '{srv_name}' invokes a raw shell or embeds shell "
                                 "chaining metacharacters in command/args."
                             ),
-                            remediation_es=(
-                                "Ejecutar binarios directamente con lista de argumentos fija sin "
-                                "shell intermedio ni metacaracteres."
-                            ),
-                            remediation_en=(
-                                "Invoke executables directly with fixed argument arrays without "
-                                "an intermediate shell or command chaining."
-                            ),
+                            remediation_es=rule_p11.remediation_es,
+                            remediation_en=rule_p11.remediation_en,
                             owasp_refs=[
                                 "ASI05: Unexpected Code Execution",
                                 "MCP05: Command Injection & Execution",
                             ],
-                            eu_refs=list(rule_p07.eu_regulations),
-                            aesia_refs=list(rule_p07.aesia_guides),
+                            eu_refs=list(rule_p11.eu_regulations),
+                            aesia_refs=list(rule_p11.aesia_guides),
                             evidence=[
                                 EvidenceItem(
                                     label=f"mcpServers.{srv_name}.command",
