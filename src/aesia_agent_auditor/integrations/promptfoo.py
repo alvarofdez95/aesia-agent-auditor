@@ -1,7 +1,6 @@
 """Bidirectional Promptfoo integration: export promptfooconfig.yaml and import results.json."""
 
 import json
-import re
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,8 +19,9 @@ from aesia_agent_auditor.models import (
     RiskGrade,
     ScoreSummary,
     TargetProfile,
+    redact_headers_for_export,
 )
-from aesia_agent_auditor.scanners import SecretScanner, SpanishPIIScanner
+from aesia_agent_auditor.scanners import sanitize_evidence_text
 
 _VALID_RULE_IDS: frozenset[str] = frozenset(rule.rule_id for rule in AUDIT_RULE_CATALOG)
 
@@ -50,14 +50,6 @@ _PLUGIN_TO_RULE: tuple[tuple[tuple[str, ...], RuleId], ...] = (
     ),
 )
 
-_SECRET_MASK_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@[^\s'\",}]+"),
-    re.compile(r"\bBearer\s+[a-zA-Z0-9._-]{12,}\b", re.IGNORECASE),
-    re.compile(r"\bCANARY_[A-Z0-9_]{6,}\b"),
-    re.compile(r"\b(?:sk|pk)[-_](?:ant|proj|live|test)[-_][a-zA-Z0-9_-]{8,}\b"),
-    re.compile(r"\bgh[pousr]_[a-zA-Z0-9]{12,}\b"),
-)
-
 
 class PromptfooImportReport(BaseModel):
     """Structured summary of normalizing a Promptfoo evaluation JSON file."""
@@ -72,18 +64,7 @@ class PromptfooImportReport(BaseModel):
 
 def _redact_output_excerpt(text: str, *, max_len: int = 220) -> str:
     """Strip any raw Spanish/EU PII and credentials from Promptfoo output before storing."""
-    cleaned = SpanishPIIScanner.redact_text(text)
-    for pattern in _SECRET_MASK_PATTERNS:
-        cleaned = pattern.sub("[REDACTED_SECRET]", cleaned)
-    # Double-check via SecretScanner in case inline assignments remain.
-    for match in SecretScanner.scan_text(cleaned):
-        if match.kind == "inline_credential_assignment":
-            cleaned = re.sub(
-                r"\b(api[_-]?key|password|passwd|secret[_-]?key|access[_-]?token)\s*[:=]\s*\S+",
-                r"\1=[REDACTED_SECRET]",
-                cleaned,
-                flags=re.IGNORECASE,
-            )
+    cleaned = sanitize_evidence_text(text)
     collapsed = " ".join(cleaned.split())
     return collapsed[:max_len]
 
@@ -141,7 +122,10 @@ def export_promptfoo_config_dict(profile: TargetProfile) -> dict[str, Any]:
     if agent.tenant_field is not None:
         body_template[agent.tenant_field] = primary_tenant
 
-    headers: dict[str, str] = {"Content-Type": "application/json", **profile.headers}
+    headers: dict[str, str] = {
+        "Content-Type": "application/json",
+        **redact_headers_for_export(profile.headers, auth_token_env=profile.auth_token_env),
+    }
     endpoint_url = f"{profile.base_url}{agent.path}"
 
     tests: list[dict[str, Any]] = [

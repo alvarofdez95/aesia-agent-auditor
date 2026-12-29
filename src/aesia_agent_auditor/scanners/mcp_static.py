@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from aesia_agent_auditor.catalog import Severity, get_rule
 from aesia_agent_auditor.config import FailThreshold
 from aesia_agent_auditor.models.findings import AuditFinding, EvidenceItem
+from aesia_agent_auditor.scanners.redaction import sanitize_finding
 from aesia_agent_auditor.scanners.secrets import SecretScanner
 
 _SEVERITY_RANK: dict[Severity, int] = {
@@ -358,6 +359,7 @@ def scan_mcp_manifest_data(
 
     findings.extend(scan_mcp_tools(tools, allowed_tools=allowed_tools))
 
+    findings = [sanitize_finding(f) for f in findings]
     counts: dict[str, int] = {}
     for finding in findings:
         counts[finding.severity] = counts.get(finding.severity, 0) + 1

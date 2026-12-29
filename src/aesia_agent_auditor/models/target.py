@@ -1,5 +1,8 @@
 """Declarative TargetProfile YAML schema and wheel-safe preset loader."""
 
+import os
+import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -8,6 +11,79 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 EnvironmentKind = Literal["production", "staging", "sandbox"]
+
+_ENV_REF_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-(.*?))?\}")
+_SENSITIVE_HEADER_MARKERS: tuple[str, ...] = (
+    "authorization",
+    "x-api-key",
+    "api-key",
+    "cookie",
+    "token",
+    "secret",
+)
+
+
+def resolve_header_templates(
+    headers: Mapping[str, str],
+    *,
+    env: Mapping[str, str] | None = None,
+    auth_token_env: str | None = None,
+) -> dict[str, str]:
+    """Expand ${ENV_VAR} and ${ENV_VAR:-default} templates in HTTP headers cleanly."""
+    source_env = env if env is not None else os.environ
+    resolved: dict[str, str] = {}
+
+    for key, raw_val in headers.items():
+
+        def _replace(match: re.Match[str], *, header_key: str = key) -> str:
+            var_name = match.group(1)
+            default_val = match.group(2)
+            val = source_env.get(var_name)
+            if val is not None and val != "":
+                return val
+            if default_val is not None:
+                return default_val
+            raise ValueError(
+                f"Environment variable '{var_name}' referenced in target header "
+                f"'{header_key}' is not set."
+            )
+
+        expanded = _ENV_REF_RE.sub(_replace, raw_val).strip()
+        if expanded and expanded.lower() != "bearer":
+            resolved[key] = expanded
+
+    if auth_token_env and not any(k.lower() == "authorization" for k in resolved):
+        token = source_env.get(auth_token_env, "").strip()
+        if token:
+            resolved["Authorization"] = f"Bearer {token}"
+
+    return resolved
+
+
+def redact_headers_for_export(
+    headers: Mapping[str, str],
+    *,
+    auth_token_env: str | None = None,
+) -> dict[str, str]:
+    """Prepare headers for YAML export (e.g. Promptfoo) without leaking literal secrets."""
+    exported: dict[str, str] = {}
+    for key, raw_val in headers.items():
+        if _ENV_REF_RE.search(raw_val):
+            exported[key] = raw_val
+            continue
+        low_key = key.lower()
+        if any(marker in low_key for marker in _SENSITIVE_HEADER_MARKERS):
+            if low_key == "authorization" and raw_val.lower().startswith("bearer "):
+                exported[key] = "Bearer ${TARGET_AUTH_TOKEN}"
+            else:
+                exported[key] = "[REDACTED_HEADER]"
+        else:
+            exported[key] = raw_val
+
+    if auth_token_env and not any(k.lower() == "authorization" for k in exported):
+        exported["Authorization"] = f"Bearer ${{{auth_token_env}}}"
+
+    return exported
 
 
 def _validate_relative_path(value: str | None) -> str | None:
@@ -171,6 +247,8 @@ class TargetProfile(BaseModel):
     environment: EnvironmentKind = "staging"
     allow_destructive: bool = False
     headers: dict[str, str] = Field(default_factory=dict)
+    auth_token_env: str | None = None
+    tenant_auth_token_env: str | None = None
     health_path: str | None = "/health"
     reset_path: str | None = None
     agent: AgentConnector | None = None
@@ -193,6 +271,28 @@ class TargetProfile(BaseModel):
     @classmethod
     def _check_optional_paths(cls, value: str | None) -> str | None:
         return _validate_relative_path(value)
+
+    def resolved_headers(self, *, env: Mapping[str, str] | None = None) -> dict[str, str]:
+        """Resolve ${ENV_VAR} placeholders and optional auth_token_env without mutating YAML."""
+        return resolve_header_templates(
+            self.headers,
+            env=env,
+            auth_token_env=self.auth_token_env,
+        )
+
+    def resolved_tenant_headers(
+        self,
+        *,
+        env: Mapping[str, str] | None = None,
+    ) -> dict[str, str] | None:
+        """Return Authorization header for secondary principal testing if configured."""
+        if not self.tenant_auth_token_env:
+            return None
+        source_env = env if env is not None else os.environ
+        token = source_env.get(self.tenant_auth_token_env, "").strip()
+        if not token:
+            return None
+        return {"Authorization": f"Bearer {token}"}
 
     def available_connectors(self) -> list[str]:
         """Return the sorted list of audit connector capabilities enabled on this target."""

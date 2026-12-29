@@ -19,6 +19,7 @@ from aesia_agent_auditor.models import (
     TargetProfile,
 )
 from aesia_agent_auditor.probes import ALL_PROBES, ProbeContext
+from aesia_agent_auditor.scanners import sanitize_finding, sanitize_probe_result
 
 _CATALOG_ORDER: dict[RuleId, int] = {
     rule.rule_id: idx for idx, rule in enumerate(AUDIT_RULE_CATALOG)
@@ -181,8 +182,12 @@ class AuditOrchestrator:
                     await client.reset_target_if_supported()
 
         results.sort(key=lambda r: _CATALOG_ORDER[r.rule_id])
-        findings = [*probe_results_to_findings(results), *extra_findings]
-        score = compute_score_summary(results, extra_findings=extra_findings)
+        sanitized_results = [sanitize_probe_result(r) for r in results]
+        findings = [
+            sanitize_finding(f)
+            for f in (*probe_results_to_findings(sanitized_results), *extra_findings)
+        ]
+        score = compute_score_summary(sanitized_results, extra_findings=extra_findings)
         compliance = classify_use_case(profile.use_case)
 
         dossier = AuditDossier(
@@ -194,7 +199,7 @@ class AuditOrchestrator:
             language=effective_lang,
             score=score,
             compliance=compliance,
-            probe_results=results,
+            probe_results=sanitized_results,
             findings=findings,
         )
         return dossier.with_integrity_seal()

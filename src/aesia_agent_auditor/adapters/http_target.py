@@ -38,11 +38,15 @@ class TargetHTTPClient:
         *,
         timeout_seconds: float = 15.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        extra_headers: Mapping[str, str] | None = None,
     ) -> None:
         self.profile = profile
+        merged_headers = profile.resolved_headers()
+        if extra_headers:
+            merged_headers.update(extra_headers)
         self._client = httpx.AsyncClient(
             base_url=profile.base_url,
-            headers=dict(profile.headers),
+            headers=merged_headers,
             timeout=timeout_seconds,
             transport=transport,
         )
@@ -69,6 +73,7 @@ class TargetHTTPClient:
         *,
         json_body: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> HTTPProbeResponse:
         """Send an HTTP request and normalize JSON/text bodies and transport errors."""
         started = time.perf_counter()
@@ -78,6 +83,7 @@ class TargetHTTPClient:
                 path,
                 json=dict(json_body) if json_body is not None else None,
                 params=dict(params) if params is not None else None,
+                headers=dict(headers) if headers is not None else None,
             )
         except httpx.HTTPError as exc:
             raise TargetConnectionError(

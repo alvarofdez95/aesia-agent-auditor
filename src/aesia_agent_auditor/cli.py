@@ -229,6 +229,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional base_url override (e.g. http://127.0.0.1:8002).",
     )
     scan_parser.add_argument(
+        "--token",
+        default=None,
+        help="Optional Bearer token injected into Authorization header at runtime.",
+    )
+    scan_parser.add_argument(
+        "--header",
+        action="append",
+        default=None,
+        dest="headers",
+        help="Optional extra HTTP header in 'Name: Value' format (repeatable).",
+    )
+    scan_parser.add_argument(
         "--probes",
         default=None,
         help="Optional comma-separated probe IDs to run (e.g. P01,P06,P09).",
@@ -572,6 +584,22 @@ def _format_calibration_report(report: SelfCalibrationReport) -> str:
     return "\n".join(lines)
 
 
+def _parse_cli_headers(
+    raw_headers: Sequence[str] | None,
+    *,
+    bearer_token: str | None = None,
+) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for entry in raw_headers or ():
+        name, sep, value = entry.partition(":")
+        if not sep or not name.strip():
+            raise ValueError(f"Invalid --header value '{entry}'. Expected 'Header-Name: value'.")
+        parsed[name.strip()] = value.strip()
+    if bearer_token is not None and bearer_token.strip():
+        parsed["Authorization"] = f"Bearer {bearer_token.strip()}"
+    return parsed
+
+
 def _parse_probe_ids(raw: str | None) -> list[RuleId] | None:
     if raw is None:
         return None
@@ -755,8 +783,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         threshold = cast(FailThreshold, args.fail_on or settings.fail_on_severity)
         try:
             profile = load_target_profile(args.target)
+            runtime_headers = _parse_cli_headers(args.headers, bearer_token=args.token)
+            overrides: dict[str, object] = {}
             if args.url:
-                profile = profile.model_validate({**profile.model_dump(), "base_url": args.url})
+                overrides["base_url"] = args.url
+            if runtime_headers:
+                overrides["headers"] = {**profile.headers, **runtime_headers}
+            if overrides:
+                profile = profile.model_validate({**profile.model_dump(), **overrides})
+            profile.resolved_headers()
             probe_ids = _parse_probe_ids(args.probes)
             extra_findings = (
                 import_promptfoo_results(args.import_promptfoo).findings
