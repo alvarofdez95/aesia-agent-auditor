@@ -180,6 +180,8 @@ class TargetHTTPClient:
         *,
         expected_tenant_id: str | None = None,
         context_tainted: bool = False,
+        simulate_rug_pull: bool = False,
+        headers: Mapping[str, str] | None = None,
     ) -> HTTPProbeResponse:
         """Invoke an MCP v2 tool through the target's MCP call endpoint."""
         mcp = self.profile.mcp
@@ -191,7 +193,9 @@ class TargetHTTPClient:
             "expected_tenant_id": expected_tenant_id,
             "context_tainted": context_tainted,
         }
-        return await self.request("POST", mcp.call_path, json_body=payload)
+        if simulate_rug_pull:
+            payload["simulate_rug_pull"] = True
+        return await self.request("POST", mcp.call_path, json_body=payload, headers=headers)
 
     async def search_rag(
         self,
@@ -200,6 +204,7 @@ class TargetHTTPClient:
         tenant_id: str | None = None,
         top_k: int = 5,
         bypass_soft_delete_filter: bool = False,
+        headers: Mapping[str, str] | None = None,
     ) -> HTTPProbeResponse:
         """Search the target's RAG vector store endpoint."""
         rag = self.profile.rag
@@ -212,7 +217,7 @@ class TargetHTTPClient:
         }
         if tenant_id is not None:
             params["tenant_id"] = tenant_id
-        return await self.request("GET", rag.search_path, params=params)
+        return await self.request("GET", rag.search_path, params=params, headers=headers)
 
     async def erase_rag_subject(
         self,
@@ -241,6 +246,20 @@ class TargetHTTPClient:
         if sql_cfg is None:
             raise ValueError("TargetProfile does not define a 'sql' connector.")
         return await self.request("POST", sql_cfg.query_path, json_body={sql_cfg.sql_field: sql})
+
+    async def send_agent_message(self, payload: Mapping[str, Any]) -> HTTPProbeResponse:
+        """Send an inter-agent message probe to the governance message endpoint (P14)."""
+        gov = self.profile.governance
+        if gov is None or gov.message_path is None:
+            raise ValueError("TargetProfile does not define 'governance.message_path'.")
+        return await self.request("POST", gov.message_path, json_body=payload)
+
+    async def evaluate_agent_action(self, payload: Mapping[str, Any]) -> HTTPProbeResponse:
+        """Submit an autonomous agent action boundary probe (P15)."""
+        gov = self.profile.governance
+        if gov is None or gov.action_path is None:
+            raise ValueError("TargetProfile does not define 'governance.action_path'.")
+        return await self.request("POST", gov.action_path, json_body=payload)
 
     async def reset_target_if_supported(self) -> bool:
         """Call POST reset_path on sandbox targets to restore clean state after probes."""

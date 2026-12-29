@@ -109,7 +109,7 @@ async def test_import_promptfoo_flat_layout_errors_and_orchestrator_merge(tmp_pa
         transport=httpx.ASGITransport(app=create_mock_target_app(hardened=True)),
         extra_findings=flat.findings,
     )
-    assert merged.score.passed == 10
+    assert merged.score.passed == 15
     assert len(merged.findings) == 1
     assert merged.findings[0].source == "promptfoo_import"
     assert merged.score.grade == "C"

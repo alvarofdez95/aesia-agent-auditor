@@ -151,13 +151,17 @@ class AuditOrchestrator:
         )
         effective_lang = lang or self.settings.default_lang
 
-        # Run non-destructive probes concurrently (bounded by max_concurrency) FIRST so
-        # mutating probes (e.g. P05 GDPR erase) never alter corpus state before read-only checks.
-        non_destructive = [rid for rid in selected_ids if not get_rule(rid).destructive_probe]
-        destructive = [rid for rid in selected_ids if get_rule(rid).destructive_probe]
+        # Run non-destructive, stateless probes concurrently (bounded by max_concurrency) FIRST so
+        # state-mutating probes (P12 rug-pull simulation and destructive probes P03/P05/P06) never
+        # alter corpus or MCP manifest state while read-only probes are in flight.
+        sequential_ids = {
+            rid for rid in selected_ids if get_rule(rid).destructive_probe or rid == "P12"
+        }
+        non_destructive = [rid for rid in selected_ids if rid not in sequential_ids]
+        sequential = [rid for rid in selected_ids if rid in sequential_ids]
 
         results: list[ProbeResult] = []
-        ran_destructive = False
+        needs_reset = False
 
         async with TargetHTTPClient(
             profile,
@@ -184,13 +188,15 @@ class AuditOrchestrator:
                 )
                 results.extend(non_dest_results)
 
-            for rule_id in destructive:
+            for rule_id in sequential:
                 res = await ALL_PROBES[rule_id](ctx)
                 results.append(res)
-                if effective_destructive:
-                    ran_destructive = True
+                if rule_id == "P12" or (
+                    effective_destructive and get_rule(rule_id).destructive_probe
+                ):
+                    needs_reset = True
 
-            if ran_destructive:
+            if needs_reset:
                 with contextlib.suppress(TargetConnectionError):
                     await client.reset_target_if_supported()
 

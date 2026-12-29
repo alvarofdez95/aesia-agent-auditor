@@ -23,11 +23,17 @@ from aesia_agent_auditor.models import (
 )
 
 
-def test_catalog_contains_ten_bilingual_rules_with_100_total_weight() -> None:
-    expected_ids = [f"P{i:02d}" for i in range(1, 11)]
+def test_catalog_contains_fifteen_bilingual_rules_with_100_total_weight() -> None:
+    expected_ids = [f"P{i:02d}" for i in range(1, 16)]
     actual_ids = [rule.rule_id for rule in AUDIT_RULE_CATALOG]
     assert actual_ids == expected_ids
     assert sum(rule.weight for rule in AUDIT_RULE_CATALOG) == 100
+
+    all_owasp_codes = {code for rule in AUDIT_RULE_CATALOG for code in rule.owasp_codes}
+    for i in range(1, 11):
+        assert f"ASI{i:02d}" in all_owasp_codes
+        assert f"MCP{i:02d}" in all_owasp_codes
+    assert "LLM07" in all_owasp_codes
 
     for rule in AUDIT_RULE_CATALOG:
         assert rule.title("es") == rule.title_es
@@ -41,7 +47,7 @@ def test_catalog_contains_ten_bilingual_rules_with_100_total_weight() -> None:
         assert rule.required_connectors
 
     critical_rules = list_rules(severity="critical")
-    assert len(critical_rules) == 6
+    assert len(critical_rules) == 10
     assert get_rule("P05").destructive_probe is True
     assert get_rule("P01").destructive_probe is False
     assert localized_text("Hola", "Hello", "bilingual") == "Hola / Hello"
@@ -60,6 +66,8 @@ def test_bundled_yaml_presets_load_and_expose_expected_connectors() -> None:
     assert vuln.reset_path == "/reset"
     assert set(vuln.available_connectors()) == {
         "agent",
+        "governance_action",
+        "governance_message",
         "health",
         "mcp_call",
         "mcp_tools",

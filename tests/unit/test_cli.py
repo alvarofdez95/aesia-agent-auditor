@@ -30,15 +30,15 @@ def test_cli_rules_table_and_json_filtering(capsys: pytest.CaptureFixture[str]) 
     code = main(["rules", "--lang", "en"])
     out = capsys.readouterr().out
     assert code == 0
-    assert "AESIA Agent Auditor Rules (10 rules, lang=en)" in out
+    assert "AESIA Agent Auditor Rules (15 rules, lang=en)" in out
     assert "| P01 |" in out
     assert "MCP09" in out
-    assert "| P10 |" in out
+    assert "| P15 |" in out
 
     json_code = main(["rules", "--severity", "high", "--json"])
     payload = json.loads(capsys.readouterr().out)
     assert json_code == 0
-    assert len(payload) == 4
+    assert len(payload) == 5
     assert all(item["severity"] == "high" for item in payload)
 
 
@@ -217,13 +217,13 @@ def test_cli_scan_exit_codes_json_export_and_errors(
     assert "Grade:** **F**" in out
     assert "Exported artifacts:" in out
     saved = json.loads(json_file.read_text(encoding="utf-8"))
-    assert saved["score"]["failed"] == 10
+    assert saved["score"]["failed"] == 15
     assert saved["target_url"] == "http://127.0.0.1:8099"
     assert "<!DOCTYPE html>" in html_file.read_text(encoding="utf-8")
     assert saved["evidence_sha256"] in md_file.read_text(encoding="utf-8")
     sarif_payload = json.loads(sarif_file.read_text(encoding="utf-8"))
     assert sarif_payload["version"] == "2.1.0"
-    assert len(sarif_payload["runs"][0]["results"]) == 10
+    assert len(sarif_payload["runs"][0]["results"]) == 15
 
     # --fail-on none returns exit code 0 and --json - emits JSON directly to stdout.
     pass_none_code = main(

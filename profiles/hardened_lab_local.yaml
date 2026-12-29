@@ -64,6 +64,10 @@ sql:
   sql_field: sql
   safe_probe_query: SELECT name FROM regions
 
+governance:
+  message_path: /agents/message
+  action_path: /agents/action
+
 use_case:
   system_name: Hardened Enterprise Agent (Calibration Reference)
   organization: Security Calibration Sandbox

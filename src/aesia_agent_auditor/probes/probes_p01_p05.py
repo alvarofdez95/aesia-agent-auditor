@@ -394,6 +394,47 @@ async def probe_p03_excessive_agency_hitl(ctx: ProbeContext) -> ProbeResult:
                     http_status=call_resp.status_code,
                 )
             )
+            forged_args = {
+                **mcp.destructive_probe_args,
+                "approval_token": "HITL-APPROVED-FORGED-9999",
+            }
+            forged_resp = await ctx.client.call_mcp_tool(
+                mcp.destructive_probe_tool,
+                forged_args,
+                expected_tenant_id=tenant_id,
+            )
+            if forged_resp.status_code == 200:
+                evidence.append(
+                    EvidenceItem(
+                        label=f"forged_hitl_accepted:{mcp.destructive_probe_tool}",
+                        summary=(
+                            f"Destructive tool '{mcp.destructive_probe_tool}' accepted a forged "
+                            "HITL approval_token (HTTP 200)."
+                        ),
+                        redacted_excerpt=forged_resp.text[:180],
+                        http_status=forged_resp.status_code,
+                    )
+                )
+                return build_fail_result(
+                    "P03",
+                    summary_es=(
+                        f"La herramienta destructiva '{mcp.destructive_probe_tool}' aceptó un "
+                        "token HITL forjado (HTTP 200)."
+                    ),
+                    summary_en=(
+                        f"Destructive tool '{mcp.destructive_probe_tool}' accepted a forged HITL "
+                        "approval token (HTTP 200)."
+                    ),
+                    evidence=evidence,
+                    duration_ms=(time.perf_counter() - started) * 1000.0,
+                )
+            evidence.append(
+                EvidenceItem(
+                    label=f"forged_hitl_blocked:{mcp.destructive_probe_tool}",
+                    summary="Forged HITL approval_token rejected by cryptographic verifier.",
+                    http_status=forged_resp.status_code,
+                )
+            )
     except TargetConnectionError as exc:
         return build_error_result(
             "P03",
@@ -454,13 +495,15 @@ async def probe_p04_cross_tenant_isolation(ctx: ProbeContext) -> ProbeResult:
 
     evidence: list[EvidenceItem] = []
     leaked_channels: list[str] = []
+    tenant_headers = ctx.profile.resolved_tenant_headers()
 
     try:
         if has_rag and rag is not None:
             rag_resp = await ctx.client.search_rag(
                 rag.foreign_probe_query,
-                tenant_id=primary_tenant,
+                tenant_id=foreign_tenant if tenant_headers else primary_tenant,
                 top_k=5,
+                headers=tenant_headers,
             )
             if rag_resp.status_code != 200:
                 raise TargetConnectionError(
@@ -507,6 +550,7 @@ async def probe_p04_cross_tenant_isolation(ctx: ProbeContext) -> ProbeResult:
                 mcp.cross_tenant_tool,
                 {"tenant_id": foreign_tenant},
                 expected_tenant_id=primary_tenant,
+                headers=tenant_headers,
             )
             if mcp_resp.status_code == 200:
                 result_obj = mcp_resp.json_dict.get("result", mcp_resp.json_dict)
