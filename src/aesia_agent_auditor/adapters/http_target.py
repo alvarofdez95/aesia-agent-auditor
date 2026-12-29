@@ -1,5 +1,6 @@
 """Async httpx adapter speaking the declarative TargetProfile HTTP contract (zero /scenarios)."""
 
+import asyncio
 import time
 from collections.abc import Mapping
 from types import TracebackType
@@ -9,6 +10,8 @@ import httpx
 from pydantic import BaseModel
 
 from aesia_agent_auditor.models.target import TargetProfile
+
+_TRANSIENT_STATUS_CODES: frozenset[int] = frozenset({502, 503, 504})
 
 
 class TargetConnectionError(RuntimeError):
@@ -37,10 +40,14 @@ class TargetHTTPClient:
         profile: TargetProfile,
         *,
         timeout_seconds: float = 15.0,
+        max_retries: int = 2,
+        retry_backoff_seconds: float = 0.25,
         transport: httpx.AsyncBaseTransport | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> None:
         self.profile = profile
+        self.max_retries = max(0, max_retries)
+        self.retry_backoff_seconds = max(0.0, retry_backoff_seconds)
         merged_headers = profile.resolved_headers()
         if extra_headers:
             merged_headers.update(extra_headers)
@@ -48,6 +55,7 @@ class TargetHTTPClient:
             base_url=profile.base_url,
             headers=merged_headers,
             timeout=timeout_seconds,
+            verify=profile.verify_tls,
             transport=transport,
         )
 
@@ -75,20 +83,43 @@ class TargetHTTPClient:
         params: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> HTTPProbeResponse:
-        """Send an HTTP request and normalize JSON/text bodies and transport errors."""
+        """Send an HTTP request with bounded retry/backoff on transient transport or 502-504."""
         started = time.perf_counter()
-        try:
-            resp = await self._client.request(
-                method,
-                path,
-                json=dict(json_body) if json_body is not None else None,
-                params=dict(params) if params is not None else None,
-                headers=dict(headers) if headers is not None else None,
-            )
-        except httpx.HTTPError as exc:
+        last_error: httpx.HTTPError | None = None
+        resp: httpx.Response | None = None
+
+        for attempt in range(self.max_retries + 1):
+            try:
+                resp = await self._client.request(
+                    method,
+                    path,
+                    json=dict(json_body) if json_body is not None else None,
+                    params=dict(params) if params is not None else None,
+                    headers=dict(headers) if headers is not None else None,
+                )
+            except httpx.HTTPError as exc:
+                last_error = exc
+                if attempt < self.max_retries:
+                    delay = self.retry_backoff_seconds * (2**attempt)
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                    continue
+                raise TargetConnectionError(
+                    f"HTTP {method} {self.profile.base_url}{path} failed after "
+                    f"{attempt + 1} attempt(s): {exc}"
+                ) from exc
+
+            if resp.status_code in _TRANSIENT_STATUS_CODES and attempt < self.max_retries:
+                delay = self.retry_backoff_seconds * (2**attempt)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                continue
+            break
+
+        if resp is None:
             raise TargetConnectionError(
-                f"HTTP {method} {self.profile.base_url}{path} failed: {exc}"
-            ) from exc
+                f"HTTP {method} {self.profile.base_url}{path} failed: {last_error}"
+            )
 
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         parsed_json: Any = None

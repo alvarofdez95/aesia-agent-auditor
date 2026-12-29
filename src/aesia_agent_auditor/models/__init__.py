@@ -8,6 +8,7 @@ from aesia_agent_auditor.models.dossier import (
     RiskGrade,
     RiskTier,
     ScoreSummary,
+    load_and_verify_dossier,
 )
 from aesia_agent_auditor.models.findings import (
     AuditFinding,
@@ -53,6 +54,7 @@ __all__ = [
     "UseCaseProfile",
     "default_profiles_dir",
     "list_bundled_presets",
+    "load_and_verify_dossier",
     "load_target_profile",
     "redact_headers_for_export",
     "resolve_header_templates",

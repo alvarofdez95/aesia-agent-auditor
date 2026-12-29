@@ -1,8 +1,10 @@
 """Aggregated AuditDossier model with deterministic scoring, EU compliance, and SHA-256 seal."""
 
 import hashlib
+import hmac
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -93,3 +95,20 @@ class AuditDossier(BaseModel):
     def with_integrity_seal(self) -> "AuditDossier":
         """Return a copy stamped with its canonical SHA-256 evidence digest."""
         return self.model_copy(update={"evidence_sha256": self.compute_evidence_sha256()})
+
+    def verify_integrity_seal(self) -> bool:
+        """Verify that evidence_sha256 matches the canonical digest in constant time."""
+        if not self.evidence_sha256:
+            return False
+        return hmac.compare_digest(self.evidence_sha256, self.compute_evidence_sha256())
+
+
+def load_and_verify_dossier(path: str | Path) -> tuple[bool, AuditDossier, str]:
+    """Load a sealed AuditDossier JSON file and verify its canonical SHA-256 seal."""
+    file_path = Path(path)
+    if not file_path.is_file():
+        raise FileNotFoundError(f"Dossier file not found: '{file_path}'.")
+    dossier = AuditDossier.model_validate_json(file_path.read_text(encoding="utf-8"))
+    computed = dossier.compute_evidence_sha256()
+    valid = bool(dossier.evidence_sha256) and hmac.compare_digest(dossier.evidence_sha256, computed)
+    return valid, dossier, computed
