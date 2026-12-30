@@ -113,3 +113,6 @@ def test_release_workflow_supports_oidc_pypi_multiarch_ghcr_and_github_release()
     ghcr_text = yaml.safe_dump(ghcr_job)
     assert "linux/amd64,linux/arm64" in ghcr_text
     assert "ghcr.io/" in ghcr_text
+
+    release_runs = "\n".join(str(step.get("run", "")) for step in jobs["github-release"]["steps"])
+    assert '-R "${GITHUB_REPOSITORY}"' in release_runs
