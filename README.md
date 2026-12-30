@@ -1,8 +1,10 @@
 # AESIA Agent Auditor
 
 [![CI](https://github.com/alvarofdez95/aesia-agent-auditor/actions/workflows/ci.yml/badge.svg)](https://github.com/alvarofdez95/aesia-agent-auditor/actions/workflows/ci.yml)
-![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-0c4a6e)
+![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-0c4a6e)
 ![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)
+![GHCR Multi-Arch](https://img.shields.io/badge/GHCR-linux%2Famd64%20%7C%20arm64-0284c7)
+![GitHub Action](https://img.shields.io/badge/GitHub%20Action-v0.3.0-1f2937)
 ![OWASP 15/15 Coverage](https://img.shields.io/badge/OWASP-ASI01--10%20%26%20MCP01--10%20(15%2F15)-red)
 ![EU AI Act & AESIA](https://img.shields.io/badge/Compliance-EU%20AI%20Act%20%7C%20GDPR%20%7C%20AESIA-emerald)
 ![SARIF 2.1.0 & JUnit](https://img.shields.io/badge/CI%2FCD-SARIF%202.1.0%20%7C%20JUnit%20XML-purple)
@@ -13,6 +15,16 @@ Motor CLI open-source de auditoría técnica de seguridad y generación de evide
 Traduce vulnerabilidades reproducibles en agentes modernos (**10/10 OWASP Top 10 for Agentic Applications `ASI01`-`ASI10`**, **10/10 OWASP MCP Top 10 `MCP01`-`MCP10`** y **OWASP LLM Top 10**) en un **Dossier de Evidencia Técnica UE** bilingüe (español/inglés) sellado con `SHA-256`, listo para auditorías externas, revisión por DPO y puertas automáticas de CI/CD (**SARIF 2.1.0** y **JUnit XML**), alineado con el **Reglamento Europeo de IA tras el Digital Omnibus (Reg. (UE) 2026/1744)**, **RGPD (Art. 17, Art. 28 y DPIA EDPB WP248)**, **ISO/IEC 42001:2023** y las **Guías Técnicas de la AESIA**.
 
 > **Uso ético y alcance:** Ejecuta este auditor únicamente sobre sistemas propios o con autorización escrita explícita. Opera en modo no destructivo por defecto (`SAFE_MODE=true`), expande credenciales solo desde variables de entorno (`${ENV_VAR}`), redacta obligatoriamente secretos y PII europea antes del sellado `SHA-256` y produce evidencia técnica de ingeniería (no asesoramiento jurídico vinculante). Ver [SECURITY.md](SECURITY.md).
+
+---
+
+## Vista previa del Dossier de Evidencia Técnica UE (HTML5 A4)
+
+*Dossiers bilingües generados en vivo (100/100 Grado A frente a `production-agent-platform` y hoja de ruta `0-7d / 7-30d / 30-90d` frente a `vulnerable-enterprise-agent`):*
+
+| Resumen ejecutivo sellado `SHA-256` (`100/100 Grado A`) | Hoja de ruta de remediación (`0-7d / 7-30d / 30-90d`) |
+| :---: | :---: |
+| ![EU Compliance Technical Evidence Dossier Grade A](https://raw.githubusercontent.com/alvarofdez95/aesia-agent-auditor/main/docs/images/dossier-grade-a-executive.png) | ![Time-Phased Executive Remediation Roadmap](https://raw.githubusercontent.com/alvarofdez95/aesia-agent-auditor/main/docs/images/dossier-grade-f-findings.png) |
 
 ---
 
@@ -88,7 +100,33 @@ Calibrado mediante dos niveles independientes de verificación:
 
 ## Inicio rápido
 
-### 1. Instalación local con `uv` (Python 3.12 o 3.13)
+### 1. Instalación en 1 comando (PyPI, `uvx`, GHCR o GitHub Action)
+
+```bash
+# Opción A: ejecutar sin clonar vía uvx o instalar con pip (tras activar release en PyPI)
+uvx aesia-agent-auditor self-calibrate
+pip install aesia-agent-auditor
+
+# Opción B: contenedor endurecido multi-arch (linux/amd64, linux/arm64) desde GHCR
+docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  ghcr.io/alvarofdez95/aesia-agent-auditor:latest self-calibrate
+```
+
+Para integrarlo directamente en cualquier repositorio como **GitHub Action nativa** (`action.yml`):
+
+```yaml
+- name: AESIA AI Agent & MCP Security Gate
+  uses: alvarofdez95/aesia-agent-auditor@v0.3.0
+  with:
+    mode: scan-mcp          # scan-mcp | scan | assess-compliance | self-calibrate
+    manifest: mcp/tools_manifest.json
+    require-pinning: "true"
+    fail-on: high
+    lang: bilingual
+    upload-sarif: "true"
+```
+
+### 2. Instalación desde código fuente con `uv` (Python 3.12 o 3.13)
 
 ```bash
 git clone git@github.com:alvarofdez95/aesia-agent-auditor.git
@@ -104,7 +142,7 @@ uv run aesia-auditor show P11 --lang bilingual
 uv run aesia-auditor --check-config
 ```
 
-### 2. Crear un perfil para tu propio agente (`init-target`)
+### 3. Crear un perfil para tu propio agente (`init-target`)
 
 No hace falta redactar perfiles YAML a mano. El asistente genera perfiles comentados y validados para 4 plantillas (`blackbox`, `rag-agent`, `mcp-only`, `full`):
 
@@ -123,7 +161,7 @@ uv run aesia-auditor assess-compliance target_acme.yaml --lang es
 
 Guía completa de adaptación de endpoints y autenticación `${ENV_VAR}` en [docs/CUSTOM_TARGETS.md](docs/CUSTOM_TARGETS.md).
 
-### 3. Auditoría estática de manifiestos MCP (`scan-mcp`)
+### 4. Auditoría estática de manifiestos MCP (`scan-mcp`)
 
 Analiza dumps de `list_tools` o ficheros `mcpServers` sin levantar el objetivo (`MCP01`, `MCP02`, `MCP03` bilingüe/ofuscado NFKC/homoglifos/Base64/ROT13, `MCP04` con `--require-pinning`, `MCP05` comandos shell/esquemas sin restricciones y `MCP09` *shadow tools*):
 
@@ -138,7 +176,7 @@ uv run aesia-auditor scan-mcp tests/fixtures/mcp_poisoned_manifest.json \
   --junit audit_reports/mcp.junit.xml
 ```
 
-### 4. Auditoría activa `P01`-`P15`, mutaciones (`--mutations`), verificación y diff
+### 5. Auditoría activa `P01`-`P15`, mutaciones (`--mutations`), verificación y diff
 
 ```bash
 # Escaneo activo con mutaciones adversarias, autenticación por entorno y todos los exportadores
@@ -170,7 +208,7 @@ Códigos de salida en pipelines CI/CD:
 * `1`: hallazgo igual o superior a `--fail-on`, dossier manipulado (`TAMPERED`) o regresión detectada (`--fail-on-regression`).
 * `2`: error de configuración, archivo inválido o destino HTTP inalcanzable.
 
-### 5. Puente bidireccional con `Promptfoo` (`P01`-`P15`)
+### 6. Puente bidireccional con `Promptfoo` (`P01`-`P15`)
 
 ```bash
 # 1. Exportar promptfooconfig.yaml preservando referencias ${ENV_VAR} sin filtrar secretos
@@ -197,14 +235,14 @@ uv run aesia-auditor scan --target hardened_lab_local \
 La imagen multi-etapa (`python:3.12-slim` + `uv sync --locked --no-dev --no-editable`) corre como usuario `auditor` (UID `10001`), incluye etiquetas OCI estándar y mantiene `SAFE_MODE=true` por defecto:
 
 ```bash
-docker build --build-arg APP_VERSION=0.2.0 -t aesia-agent-auditor:0.2.0 .
+docker build --build-arg APP_VERSION=0.3.0 -t aesia-agent-auditor:0.3.0 .
 
 docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-  aesia-agent-auditor:0.2.0 self-calibrate
+  aesia-agent-auditor:0.3.0 self-calibrate
 
 docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true \
   -v "$(pwd):/work" \
-  aesia-agent-auditor:0.2.0 scan-mcp /work/mcp_manifest.json \
+  aesia-agent-auditor:0.3.0 scan-mcp /work/mcp_manifest.json \
   --html /work/mcp-dossier.html --sarif /work/mcp.sarif --junit /work/mcp.junit.xml --fail-on high
 ```
 
@@ -212,7 +250,7 @@ docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true
 
 ## Integración en CI/CD de clientes
 
-La plantilla reutilizable en [examples/client-ci-audit.yml](examples/client-ci-audit.yml) está lista para copiar en `.github/workflows/` de cualquier repositorio cliente (pinneada a `v0.2.0`): valida `self-calibrate`, ejecuta `assess-compliance`, `scan-mcp`, `scan --safe-mode --fail-on high` con salida SARIF 2.1.0 y JUnit XML, verifica el sello `SHA-256` con `aesia-auditor verify`, sube alertas a GitHub Code Scanning y archiva el Dossier HTML5 A4.
+La plantilla reutilizable en [examples/client-ci-audit.yml](examples/client-ci-audit.yml) está lista para copiar en `.github/workflows/` de cualquier repositorio cliente (pinneada a `v0.3.0`): incluye tanto el uso directo de la GitHub Action nativa (`uses: alvarofdez95/aesia-agent-auditor@v0.3.0`) como el pipeline completo por CLI (`self-calibrate`, `assess-compliance`, `scan-mcp`, `scan --safe-mode --fail-on high` con SARIF 2.1.0 y JUnit XML, `aesia-auditor verify` y archivo del Dossier HTML5 A4).
 
 ---
 
@@ -220,8 +258,8 @@ La plantilla reutilizable en [examples/client-ci-audit.yml](examples/client-ci-a
 
 1. [`enterprise-research-agent`](https://github.com/alvarofdez95/enterprise-research-agent): agente corporativo multi-herramienta de referencia (LangGraph, RAG, SQL y observabilidad).
 2. [`vulnerable-enterprise-agent`](https://github.com/alvarofdez95/vulnerable-enterprise-agent) (`v0.2.0`): laboratorio dual (`vulnerable` vs `hardened` + 15 `DefenseFlags`) usado para la calibración cruzada 15/15 en vivo.
-3. `production-agent-platform`: plano de control multi-tenant listo para producción, auditable directamente con el preset empaquetado `production_agent_platform_local`.
-4. `aesia-agent-auditor` (`v0.2.0`, este repositorio): motor independiente de auditoría técnica, Dossier de Evidencia UE y puerta CI/CD SARIF/JUnit.
+3. [`production-agent-platform`](https://github.com/alvarofdez95/production-agent-platform) (`v0.2.0`): plano de control multi-tenant listo para producción, auditable directamente con el preset empaquetado `production_agent_platform_local`.
+4. `aesia-agent-auditor` (`v0.3.0`, este repositorio): motor independiente de auditoría técnica, Dossier de Evidencia UE, paquete PyPI/GHCR y GitHub Action nativa.
 
 ---
 
@@ -229,7 +267,7 @@ La plantilla reutilizable en [examples/client-ci-audit.yml](examples/client-ci-a
 
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): arquitectura por capas, concurrencia, redacción universal y calibración.
 * [docs/CUSTOM_TARGETS.md](docs/CUSTOM_TARGETS.md): guía práctica para auditar agentes externos con `init-target` y `${ENV_VAR}`.
-* [CHANGELOG.md](CHANGELOG.md): historial de versiones (`v0.1.0` -> `v0.2.0`).
+* [CHANGELOG.md](CHANGELOG.md): historial de versiones (`v0.1.0` -> `v0.2.0` -> `v0.3.0`).
 * [SECURITY.md](SECURITY.md): política de uso ético, modo seguro y manejo de vulnerabilidades.
 
 ```bash

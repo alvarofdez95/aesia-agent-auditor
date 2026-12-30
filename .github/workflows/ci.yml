@@ -158,3 +158,63 @@ jobs:
           test -s "$WORK_TMP/mcp.junit.xml"
           test -s "$WORK_TMP/target.yaml"
           rm -rf "$WORK_TMP"
+
+  packaging-and-action-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Build wheel and sdist and verify isolated wheel execution
+        run: |
+          set -euo pipefail
+          uv build --clear
+          ISOLATED="$(mktemp -d)"
+          WHEEL_PATH="$(realpath dist/*.whl)"
+          (
+            cd "${ISOLATED}"
+            uv venv .venv --python 3.12
+            uv pip install --python .venv/bin/python "${WHEEL_PATH}"
+            .venv/bin/aesia-auditor --version
+            .venv/bin/aesia-auditor self-calibrate
+            .venv/bin/aesia-auditor validate-target production_agent_platform_local --json > /dev/null
+          )
+          rm -rf "${ISOLATED}"
+
+      - name: Test native GitHub Action (self-calibrate mode)
+        id: action-calibrate
+        uses: ./
+        with:
+          mode: self-calibrate
+          output-dir: action_reports/calibrate
+          upload-sarif: "false"
+
+      - name: Test native GitHub Action (scan-mcp mode)
+        id: action-mcp
+        uses: ./
+        with:
+          mode: scan-mcp
+          manifest: tests/fixtures/mcp_clean_manifest.json
+          allowed-tools: get_key_accounts,get_open_compliance_reviews
+          fail-on: high
+          lang: bilingual
+          output-dir: action_reports/mcp
+          upload-sarif: "false"
+
+      - name: Verify native GitHub Action outputs and generated artifacts
+        run: |
+          set -euo pipefail
+          test -s "${{ steps.action-calibrate.outputs.json-file }}"
+          test -s "${{ steps.action-mcp.outputs.sarif-file }}"
+          test -s "${{ steps.action-mcp.outputs.html-file }}"
+          test -s "${{ steps.action-mcp.outputs.junit-file }}"
+          test -s "${{ steps.action-mcp.outputs.json-file }}"
+          test "${{ steps.action-mcp.outputs.findings-count }}" = "0"
