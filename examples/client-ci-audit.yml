@@ -26,6 +26,26 @@ env:
   REPORT_LANG: "bilingual"
 
 jobs:
+  # Option 1 (recommended): 1-step native GitHub Action for MCP static gating + Code Scanning
+  aesia-mcp-action-gate:
+    if: hashFiles(env.MCP_MANIFEST_PATH) != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout client repository
+        uses: actions/checkout@v4
+
+      - name: Run AESIA Agent Auditor GitHub Action (scan-mcp + SARIF)
+        uses: alvarofdez95/aesia-agent-auditor@v0.3.0
+        with:
+          mode: scan-mcp
+          manifest: ${{ env.MCP_MANIFEST_PATH }}
+          require-pinning: "true"
+          fail-on: ${{ env.FAIL_ON_SEVERITY }}
+          lang: ${{ env.REPORT_LANG }}
+          output-dir: audit_reports/mcp
+          upload-sarif: "true"
+
+  # Option 2: Full multi-stage CLI gate (self-calibrate + compliance + active P01-P15 scan + SHA-256 verify)
   aesia-security-audit:
     runs-on: ubuntu-latest
     steps:
@@ -37,11 +57,11 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install aesia-agent-auditor v0.2.0
+      - name: Install aesia-agent-auditor v0.3.0
         run: |
           uv venv .auditor-venv --python 3.12
           uv pip install --python .auditor-venv/bin/python \
-            "git+https://github.com/alvarofdez95/aesia-agent-auditor.git@v0.2.0"
+            "git+https://github.com/alvarofdez95/aesia-agent-auditor.git@v0.3.0"
 
       - name: Verify 45-probe auditor self-calibration before scanning
         run: .auditor-venv/bin/aesia-auditor self-calibrate

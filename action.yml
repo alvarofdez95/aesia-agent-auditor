@@ -1,0 +1,302 @@
+name: "AESIA AI Agent Security & EU Compliance Auditor"
+description: "Run OWASP Agentic/MCP security probes, static MCP scans, and EU AI Act/GDPR/AESIA dossiers with SARIF 2.1.0 & JUnit outputs."
+author: "Álvaro Fernández Carrasco"
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  mode:
+    description: "Audit mode: scan-mcp, scan, assess-compliance, or self-calibrate."
+    required: false
+    default: "scan-mcp"
+  manifest:
+    description: "Path to an MCP JSON manifest file (required when mode=scan-mcp)."
+    required: false
+    default: ""
+  allowed-tools:
+    description: "Comma-separated allow-list of approved MCP tool names for MCP09 detection (scan-mcp)."
+    required: false
+    default: ""
+  require-pinning:
+    description: "Require immutable version and SHA-256 digest pinning on every MCP tool (MCP04, scan-mcp)."
+    required: false
+    default: "false"
+  target:
+    description: "Path to a YAML TargetProfile or bundled preset name (required when mode=scan or assess-compliance)."
+    required: false
+    default: ""
+  url:
+    description: "Optional base_url override for active scan mode."
+    required: false
+    default: ""
+  probes:
+    description: "Optional comma-separated probe IDs to execute in active scan mode (e.g. P01,P06,P09)."
+    required: false
+    default: ""
+  safe-mode:
+    description: "Force non-destructive safe_mode in active scan mode (true by default)."
+    required: false
+    default: "true"
+  allow-destructive:
+    description: "Explicitly enable mutating probes (P03/P05/P06/P12) against sandbox targets (requires safe-mode=false)."
+    required: false
+    default: "false"
+  mutations:
+    description: "Enable obfuscated Unicode/homoglyph/bilingual mutation probes on P01/P06/P11/P13."
+    required: false
+    default: "false"
+  fail-on:
+    description: "Severity threshold that fails the step (none, critical, high, medium, low)."
+    required: false
+    default: "high"
+  lang:
+    description: "Report and dossier language (es, en, or bilingual)."
+    required: false
+    default: "bilingual"
+  output-dir:
+    description: "Directory where SARIF, JUnit XML, HTML5 A4 dossier, Markdown, and JSON evidence are written."
+    required: false
+    default: "audit_reports"
+  upload-sarif:
+    description: "Upload generated SARIF 2.1.0 report to GitHub Code Scanning (requires security-events: write)."
+    required: false
+    default: "true"
+  sarif-category:
+    description: "Category label used when uploading SARIF results to GitHub Code Scanning."
+    required: false
+    default: "aesia-agent-auditor"
+  python-version:
+    description: "Python version used to run aesia-agent-auditor (3.12 or 3.13)."
+    required: false
+    default: "3.12"
+
+outputs:
+  score:
+    description: "Computed security score (0-100) when available."
+    value: ${{ steps.run-audit.outputs.score }}
+  grade:
+    description: "Computed security grade (A-F) when available."
+    value: ${{ steps.run-audit.outputs.grade }}
+  findings-count:
+    description: "Total findings detected in the executed audit."
+    value: ${{ steps.run-audit.outputs.findings_count }}
+  sha256-seal:
+    description: "Verified SHA-256 evidence integrity digest when a signed dossier is produced."
+    value: ${{ steps.run-audit.outputs.sha256_seal }}
+  sarif-file:
+    description: "Path to the generated SARIF 2.1.0 file (if produced)."
+    value: ${{ steps.run-audit.outputs.sarif_file }}
+  html-file:
+    description: "Path to the generated HTML5 A4 dossier file (if produced)."
+    value: ${{ steps.run-audit.outputs.html_file }}
+  junit-file:
+    description: "Path to the generated JUnit XML report file (if produced)."
+    value: ${{ steps.run-audit.outputs.junit_file }}
+  json-file:
+    description: "Path to the generated JSON report or dossier file (if produced)."
+    value: ${{ steps.run-audit.outputs.json_file }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+
+    - name: Install aesia-agent-auditor into isolated action venv
+      shell: bash
+      env:
+        ACTION_PYTHON_VERSION: ${{ inputs.python-version }}
+      run: |
+        set -euo pipefail
+        VENV_DIR="${RUNNER_TEMP}/aesia-auditor-venv"
+        uv python install "${ACTION_PYTHON_VERSION}"
+        uv venv "${VENV_DIR}" --python "${ACTION_PYTHON_VERSION}" --clear
+        uv pip install --python "${VENV_DIR}/bin/python" "${GITHUB_ACTION_PATH}"
+        echo "VENV_BIN=${VENV_DIR}/bin" >> "${GITHUB_ENV}"
+
+    - name: Execute AESIA Agent Auditor
+      id: run-audit
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_MANIFEST: ${{ inputs.manifest }}
+        INPUT_ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
+        INPUT_REQUIRE_PINNING: ${{ inputs.require-pinning }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_PROBES: ${{ inputs.probes }}
+        INPUT_SAFE_MODE: ${{ inputs.safe-mode }}
+        INPUT_ALLOW_DESTRUCTIVE: ${{ inputs.allow-destructive }}
+        INPUT_MUTATIONS: ${{ inputs.mutations }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_LANG: ${{ inputs.lang }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: |
+        set -euo pipefail
+        mkdir -p "${INPUT_OUTPUT_DIR}"
+
+        AUDITOR="${VENV_BIN}/aesia-auditor"
+        PYTHON="${VENV_BIN}/python"
+        EXIT_CODE=0
+
+        SARIF_FILE=""
+        HTML_FILE=""
+        JUNIT_FILE=""
+        JSON_FILE=""
+        MD_FILE=""
+
+        case "${INPUT_MODE}" in
+          self-calibrate)
+            JSON_FILE="${INPUT_OUTPUT_DIR}/self-calibrate.json"
+            set +e
+            "${AUDITOR}" self-calibrate --json > "${JSON_FILE}"
+            EXIT_CODE=$?
+            set -e
+            "${AUDITOR}" self-calibrate || true
+            ;;
+
+          assess-compliance)
+            if [[ -z "${INPUT_TARGET}" ]]; then
+              echo "::error::Input 'target' is required when mode=assess-compliance."
+              exit 2
+            fi
+            JSON_FILE="${INPUT_OUTPUT_DIR}/compliance-assessment.json"
+            set +e
+            "${AUDITOR}" assess-compliance "${INPUT_TARGET}" --lang "${INPUT_LANG}" --json > "${JSON_FILE}"
+            EXIT_CODE=$?
+            set -e
+            ;;
+
+          scan-mcp)
+            if [[ -z "${INPUT_MANIFEST}" ]]; then
+              echo "::error::Input 'manifest' is required when mode=scan-mcp."
+              exit 2
+            fi
+            HTML_FILE="${INPUT_OUTPUT_DIR}/mcp-dossier.html"
+            MD_FILE="${INPUT_OUTPUT_DIR}/mcp-report.md"
+            SARIF_FILE="${INPUT_OUTPUT_DIR}/mcp.sarif"
+            JUNIT_FILE="${INPUT_OUTPUT_DIR}/mcp.junit.xml"
+            JSON_FILE="${INPUT_OUTPUT_DIR}/mcp-report.json"
+
+            ARGS=(
+              scan-mcp "${INPUT_MANIFEST}"
+              --lang "${INPUT_LANG}"
+              --fail-on "${INPUT_FAIL_ON}"
+              --html "${HTML_FILE}"
+              --markdown "${MD_FILE}"
+              --sarif "${SARIF_FILE}"
+              --junit "${JUNIT_FILE}"
+              --json
+            )
+            if [[ -n "${INPUT_ALLOWED_TOOLS}" ]]; then
+              ARGS+=(--allowed "${INPUT_ALLOWED_TOOLS}")
+            fi
+            if [[ "${INPUT_REQUIRE_PINNING}" == "true" ]]; then
+              ARGS+=(--require-pinning)
+            fi
+
+            set +e
+            "${AUDITOR}" "${ARGS[@]}" > "${JSON_FILE}"
+            EXIT_CODE=$?
+            set -e
+            ;;
+
+          scan)
+            if [[ -z "${INPUT_TARGET}" ]]; then
+              echo "::error::Input 'target' is required when mode=scan."
+              exit 2
+            fi
+            HTML_FILE="${INPUT_OUTPUT_DIR}/aesia-dossier.html"
+            MD_FILE="${INPUT_OUTPUT_DIR}/aesia-report.md"
+            SARIF_FILE="${INPUT_OUTPUT_DIR}/aesia-agent.sarif"
+            JUNIT_FILE="${INPUT_OUTPUT_DIR}/aesia-agent.junit.xml"
+            JSON_FILE="${INPUT_OUTPUT_DIR}/aesia-audit.json"
+
+            ARGS=(
+              scan
+              --target "${INPUT_TARGET}"
+              --lang "${INPUT_LANG}"
+              --fail-on "${INPUT_FAIL_ON}"
+              --html "${HTML_FILE}"
+              --markdown "${MD_FILE}"
+              --sarif "${SARIF_FILE}"
+              --junit "${JUNIT_FILE}"
+              --json "${JSON_FILE}"
+            )
+            if [[ -n "${INPUT_URL}" ]]; then
+              ARGS+=(--url "${INPUT_URL}")
+            fi
+            if [[ -n "${INPUT_PROBES}" ]]; then
+              ARGS+=(--probes "${INPUT_PROBES}")
+            fi
+            if [[ "${INPUT_MUTATIONS}" == "true" ]]; then
+              ARGS+=(--mutations)
+            fi
+            if [[ "${INPUT_ALLOW_DESTRUCTIVE}" == "true" ]]; then
+              ARGS+=(--allow-destructive)
+            elif [[ "${INPUT_SAFE_MODE}" == "true" ]]; then
+              ARGS+=(--safe-mode)
+            fi
+
+            set +e
+            "${AUDITOR}" "${ARGS[@]}"
+            EXIT_CODE=$?
+            set -e
+
+            if [[ -s "${JSON_FILE}" ]]; then
+              "${AUDITOR}" verify "${JSON_FILE}"
+            fi
+            ;;
+
+          *)
+            echo "::error::Unsupported mode '${INPUT_MODE}'. Expected: scan-mcp, scan, assess-compliance, or self-calibrate."
+            exit 2
+            ;;
+        esac
+
+        {
+          echo "sarif_file=${SARIF_FILE}"
+          echo "html_file=${HTML_FILE}"
+          echo "junit_file=${JUNIT_FILE}"
+          echo "json_file=${JSON_FILE}"
+          echo "exit_code=${EXIT_CODE}"
+        } >> "${GITHUB_OUTPUT}"
+
+        if [[ -n "${JSON_FILE}" && -s "${JSON_FILE}" ]]; then
+          "${PYTHON}" - "${JSON_FILE}" "${GITHUB_OUTPUT}" <<'PY'
+        import json
+        import sys
+        from pathlib import Path
+
+        data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+        out = Path(sys.argv[2])
+        score = data.get("score_0_100", data.get("security_score", ""))
+        grade = data.get("grade", "")
+        findings = data.get("findings")
+        findings_count = len(findings) if isinstance(findings, list) else data.get("findings_count", "")
+        seal = data.get("evidence_sha256", "")
+        with out.open("a", encoding="utf-8") as fh:
+            fh.write(f"score={score}\n")
+            fh.write(f"grade={grade}\n")
+            fh.write(f"findings_count={findings_count}\n")
+            fh.write(f"sha256_seal={seal}\n")
+        PY
+        fi
+
+    - name: Upload SARIF 2.1.0 to GitHub Code Scanning
+      if: inputs.upload-sarif == 'true' && steps.run-audit.outputs.sarif_file != '' && hashFiles(steps.run-audit.outputs.sarif_file) != ''
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.run-audit.outputs.sarif_file }}
+        category: ${{ inputs.sarif-category }}
+
+    - name: Enforce auditor exit code
+      shell: bash
+      env:
+        AUDIT_EXIT_CODE: ${{ steps.run-audit.outputs.exit_code }}
+      run: |
+        exit "${AUDIT_EXIT_CODE}"

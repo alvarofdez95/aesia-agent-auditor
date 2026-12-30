@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes de `aesia-agent-auditor` se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-30
+
+### Añadido
+* **Empaquetado PyPI PEP 621 y sdist limpio:** metadatos completos en `pyproject.toml` (`keywords`, `classifiers`, `project.urls`) y lista explícita `tool.hatch.build.targets.sdist.include` para evitar fugas de archivos locales y garantizar que `profiles/*.yaml` viajen en wheel y sdist.
+* **GitHub Action nativa (`action.yml`):** composite action reutilizable (`uses: alvarofdez95/aesia-agent-auditor@v0.3.0`) para `scan-mcp`, `scan`, `assess-compliance` y `self-calibrate`, paso seguro de inputs por variables de entorno (cero inyección de shell), outputs estructurados (`score`, `grade`, `findings-count`, `sha256-seal`, rutas SARIF/HTML/JUnit/JSON) y subida automática de SARIF 2.1.0 a GitHub Code Scanning.
+* **Workflow automatizado de publicación (`.github/workflows/release.yml`):** verificación de versión y ejecución aislada del wheel fuera del repo, publicación multi-arquitectura (`linux/amd64`, `linux/arm64`) en GHCR (`ghcr.io/alvarofdez95/aesia-agent-auditor`) con SBOM y provenance attestation, publicación sin tokens estáticos a PyPI vía Trusted Publishing (OIDC) y GitHub Release con `SHA256SUMS.txt`.
+* **Validación de empaquetado y Action en CI (`ci.yml`):** nuevo job `packaging-and-action-check` que construye el wheel, lo valida en entorno aislado y ejecuta la propia GitHub Action (`uses: ./`) en cada PR.
+* **Capturas reales del Dossier HTML5 A4 en `README.md`:** previsualización del resumen ejecutivo `100/100 Grado A` y de la hoja de ruta `0-7d / 7-30d / 30-90d` (`0/100 Grado F`) generadas en vivo con URLs compatibles con GitHub y PyPI.
+
 ## [0.2.0] - 2026-12-29
 
 ### Añadido

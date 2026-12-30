@@ -1,0 +1,220 @@
+name: Release & Publish (PyPI, GHCR, GitHub Release)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      publish_ghcr:
+        description: "Build and push multi-arch Docker image to GHCR"
+        required: false
+        type: boolean
+        default: true
+      publish_pypi:
+        description: "Publish wheel and sdist to PyPI via Trusted Publishing (OIDC)"
+        required: false
+        type: boolean
+        default: false
+      create_release:
+        description: "Create/update GitHub Release with dist artifacts and SHA256SUMS"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify-dist:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Verify package version matches Git tag (when triggered by tag)
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_VERSION="$(python3 -c "import pathlib, tomllib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'])")"
+          echo "version=${PKG_VERSION}" >> "${GITHUB_OUTPUT}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            EXPECTED_TAG="v${PKG_VERSION}"
+            if [[ "${GITHUB_REF_NAME}" != "${EXPECTED_TAG}" ]]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} does not match pyproject.toml version ${PKG_VERSION}."
+              exit 1
+            fi
+          fi
+
+      - name: Build wheel and sdist
+        run: uv build --clear
+
+      - name: Verify wheel and sdist hygiene and isolated execution outside repo
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import tarfile
+          import zipfile
+          from pathlib import Path
+
+          dist = Path("dist")
+          wheels = list(dist.glob("*.whl"))
+          sdists = list(dist.glob("*.tar.gz"))
+          assert len(wheels) == 1, f"Expected 1 wheel, found {wheels}"
+          assert len(sdists) == 1, f"Expected 1 sdist, found {sdists}"
+
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+              assert any(n.endswith("profiles/production_agent_platform_local.yaml") for n in names), "Missing bundled profiles in wheel"
+              assert not any("PLAN_MEJORA" in n or n.endswith(".env") for n in names), "Unexpected private file in wheel"
+
+          with tarfile.open(sdists[0], "r:gz") as tf:
+              names = set(tf.getnames())
+              assert any(n.endswith("profiles/production_agent_platform_local.yaml") for n in names), "Missing bundled profiles in sdist"
+              assert not any("PLAN_MEJORA" in n or n.endswith(".env") or "/tests/" in n for n in names), "Unexpected file in sdist"
+          print("Wheel and sdist contents verified cleanly.")
+          PY
+
+          ISOLATED="$(mktemp -d)"
+          WHEEL_PATH="$(realpath dist/*.whl)"
+          (
+            cd "${ISOLATED}"
+            uv venv .venv --python 3.12
+            uv pip install --python .venv/bin/python "${WHEEL_PATH}"
+            .venv/bin/aesia-auditor --version
+            .venv/bin/aesia-auditor self-calibrate
+            .venv/bin/aesia-auditor validate-target production_agent_platform_local --json > /dev/null
+          )
+          rm -rf "${ISOLATED}"
+
+      - name: Upload built distributions (wheel and sdist only for PyPI compatibility)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-artifacts
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          retention-days: 7
+
+  publish-ghcr:
+    needs: build-and-verify-dist
+    if: github.ref_type == 'tag' || inputs.publish_ghcr == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: docker_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=${{ needs.build-and-verify-dist.outputs.version }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=latest
+            type=sha,prefix=sha-
+
+      - name: Build and push multi-arch hardened OCI image to GHCR
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.docker_meta.outputs.tags }}
+          labels: ${{ steps.docker_meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ needs.build-and-verify-dist.outputs.version }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Attest container image provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  publish-pypi:
+    needs: build-and-verify-dist
+    if: (github.ref_type == 'tag' && vars.PYPI_TRUSTED_PUBLISHING_ENABLED == 'true') || inputs.publish_pypi == true
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/aesia-agent-auditor
+    permissions:
+      id-token: write
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-artifacts
+          path: dist/
+
+      - name: Publish wheel and sdist to PyPI (OIDC Trusted Publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+
+  github-release:
+    needs: [build-and-verify-dist, publish-ghcr]
+    if: github.ref_type == 'tag' || inputs.create_release == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-artifacts
+          path: dist/
+
+      - name: Generate SHA256SUMS.txt and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: v${{ needs.build-and-verify-dist.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG_NAME}" \
+              dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt \
+              --title "AESIA Agent Auditor ${TAG_NAME}" \
+              --generate-notes
+          fi

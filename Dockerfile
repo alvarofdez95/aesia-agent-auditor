@@ -18,7 +18,7 @@ RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.12-slim AS runtime
 
-ARG APP_VERSION=0.2.0
+ARG APP_VERSION=0.3.0
 
 LABEL org.opencontainers.image.title="aesia-agent-auditor" \
       org.opencontainers.image.description="Automated security and EU compliance auditor for enterprise AI agents (OWASP Agentic/MCP Top 10, EU AI Act, GDPR, AESIA Guides)." \

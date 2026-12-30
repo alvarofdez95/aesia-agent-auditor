@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def test_version_consistency_across_package_docker_ci_and_changelog() -> None:
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     pkg_version = pyproject["project"]["version"]
-    assert pkg_version == "0.2.0"
+    assert pkg_version == "0.3.0"
     assert __version__ == pkg_version
 
     dockerfile_text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
